@@ -700,6 +700,10 @@
     "0170_mailbox_pause_provider_abuse.sql": {
       "sha256": "89aa724013fd52b48ee55381890fbc6032788cb391513ba8085896219b4bd95a",
       "description": "Adds provider_abuse to the Mailbox pause reasons, so a provider refusing an email as abuse pauses the Mailbox until a person resumes it"
+    },
+    "0171_person_roles.sql": {
+      "sha256": "0fe4a174b3d8ccfe7f34868e046808af31d27742d16d3948f72f315bd02a59b9",
+      "description": "Create person_roles, a Person's role in the Workspace (customer for now) with the name and company its import gave; forced RLS, UPDATE only on name and company, DELETE kept so a role can be removed"
     }
   }
 }

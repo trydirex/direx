@@ -700,6 +700,10 @@
     "0170_mailbox_pause_provider_abuse.sql": {
       "sha256": "89aa724013fd52b48ee55381890fbc6032788cb391513ba8085896219b4bd95a",
       "description": "Adds provider_abuse to the Mailbox pause reasons, so a provider refusing an email as abuse pauses the Mailbox until a person resumes it"
+    },
+    "0171_credential_app.sql": {
+      "sha256": "0f8ca8f3530f30ce7172d62d9bb24a854178ed82c22b06539f6a646aaf2d0a61",
+      "description": "Adds nullable app_owner and app_client_id to credentials, naming the OAuth app that issued each oauth2 grant so its refresh and revoke use that app; no backfill"
     }
   }
 }

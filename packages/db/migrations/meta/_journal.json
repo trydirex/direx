@@ -1160,8 +1160,43 @@
     {
       "idx": 165,
       "version": "7",
-      "when": 1795236922986,
-      "tag": "0165_credential_app",
+      "when": 1795240000000,
+      "tag": "0165_drift_workspaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1795240000001,
+      "tag": "0166_agent_run_events_citation",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1795240000002,
+      "tag": "0167_agent_run_events_validate_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1795240000003,
+      "tag": "0168_operator_holds",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1795240000004,
+      "tag": "0169_auth_rate_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796887624803,
+      "tag": "0170_credential_app",
       "breakpoints": true
     }
   ]

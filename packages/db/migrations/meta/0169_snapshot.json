@@ -1,5 +1,5 @@
 {
-  "id": "698c3ae0-360a-4240-acd6-ac2bc338a160",
+  "id": "e3f74ebe-ef63-40cb-a6de-5ba08239d452",
   "prevId": "4d741e98-7fe4-4cf7-a7c6-35376819e4d5",
   "version": "7",
   "dialect": "postgresql",
@@ -3938,135 +3938,6 @@
         "person_links_decided_check": {
           "name": "person_links_decided_check",
           "value": "(\"person_links\".\"state\" = 'proposed') = (\"person_links\".\"decided_at\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_roles": {
-      "name": "person_roles",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "company": {
-          "name": "company",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "added_by": {
-          "name": "added_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "person_roles_workspace_id_role_idx": {
-          "name": "person_roles_workspace_id_role_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "role",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_roles_added_by_user_id_fk": {
-          "name": "person_roles_added_by_user_id_fk",
-          "tableFrom": "person_roles",
-          "tableTo": "user",
-          "schemaTo": "auth",
-          "columnsFrom": [
-            "added_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_roles_person_fk": {
-          "name": "person_roles_person_fk",
-          "tableFrom": "person_roles",
-          "tableTo": "people",
-          "columnsFrom": [
-            "workspace_id",
-            "person_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "person_roles_pkey": {
-          "name": "person_roles_pkey",
-          "columns": [
-            "workspace_id",
-            "person_id",
-            "role"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "person_roles_role_check": {
-          "name": "person_roles_role_check",
-          "value": "\"person_roles\".\"role\" in ('customer')"
-        },
-        "person_roles_name_check": {
-          "name": "person_roles_name_check",
-          "value": "length(\"person_roles\".\"name\") <= 200"
-        },
-        "person_roles_company_check": {
-          "name": "person_roles_company_check",
-          "value": "length(\"person_roles\".\"company\") <= 200"
         }
       },
       "isRLSEnabled": false
@@ -19875,6 +19746,68 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.rate_limit": {
+      "name": "rate_limit",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_request": {
+          "name": "last_request",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "rate_limit_last_request_idx": {
+          "name": "rate_limit_last_request_idx",
+          "columns": [
+            {
+              "expression": "last_request",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "rate_limit_key_unique": {
+          "name": "rate_limit_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "key"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

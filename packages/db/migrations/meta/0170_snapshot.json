@@ -1,5 +1,5 @@
 {
-  "id": "2de1bffb-1df2-4b20-ad19-2f67cf06f893",
+  "id": "2a425ddc-1367-4892-b7df-90f9a12d6959",
   "prevId": "e3f74ebe-ef63-40cb-a6de-5ba08239d452",
   "version": "7",
   "dialect": "postgresql",
@@ -1473,18 +1473,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "app_owner": {
-          "name": "app_owner",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "app_client_id": {
-          "name": "app_client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -1624,17 +1612,13 @@
       },
       "policies": {},
       "checkConstraints": {
-        "credentials_app_check": {
-          "name": "credentials_app_check",
-          "value": "(\"credentials\".\"app_owner\" is null) = (\"credentials\".\"app_client_id\" is null) and \"credentials\".\"app_owner\" in ('workspace', 'platform', 'deployment', 'sign_in')"
-        },
         "credentials_daily_limit_check": {
           "name": "credentials_daily_limit_check",
           "value": "\"credentials\".\"daily_limit\" between 1 and 500"
         },
         "credentials_pause_check": {
           "name": "credentials_pause_check",
-          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'person')"
+          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'provider_abuse', 'person')"
         },
         "credentials_send_hours_check": {
           "name": "credentials_send_hours_check",

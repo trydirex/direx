@@ -1,5 +1,5 @@
 {
-  "id": "2cc648f4-eae7-4e50-a7ba-fd1f04ef96cf",
+  "id": "2a425ddc-1367-4892-b7df-90f9a12d6959",
   "prevId": "e3f74ebe-ef63-40cb-a6de-5ba08239d452",
   "version": "7",
   "dialect": "postgresql",
@@ -1618,7 +1618,7 @@
         },
         "credentials_pause_check": {
           "name": "credentials_pause_check",
-          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'person')"
+          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'provider_abuse', 'person')"
         },
         "credentials_send_hours_check": {
           "name": "credentials_send_hours_check",
@@ -11171,216 +11171,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.outside_posts": {
-      "name": "outside_posts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credential_id": {
-          "name": "credential_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connection": {
-          "name": "connection",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "network_id": {
-          "name": "network_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_account_id": {
-          "name": "provider_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_post_id": {
-          "name": "provider_post_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "links": {
-          "name": "links",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "permalink": {
-          "name": "permalink",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posted_at": {
-          "name": "posted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "edited_at": {
-          "name": "edited_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "first_read": {
-          "name": "first_read",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "keep_until": {
-          "name": "keep_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "outside_posts_window_idx": {
-          "name": "outside_posts_window_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "credential_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "network_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "posted_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "outside_posts_workspace_fk": {
-          "name": "outside_posts_workspace_fk",
-          "tableFrom": "outside_posts",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "workspace_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "outside_posts_account_fk": {
-          "name": "outside_posts_account_fk",
-          "tableFrom": "outside_posts",
-          "tableTo": "social_accounts",
-          "columnsFrom": [
-            "workspace_id",
-            "credential_id",
-            "network_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "credential_id",
-            "network_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "outside_posts_post_key": {
-          "name": "outside_posts_post_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "connection",
-            "provider_account_id",
-            "provider_post_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "outside_posts_kind_check": {
-          "name": "outside_posts_kind_check",
-          "value": "\"outside_posts\".\"kind\" in ('original', 'quote')"
-        },
-        "outside_posts_origin_check": {
-          "name": "outside_posts_origin_check",
-          "value": "\"outside_posts\".\"origin\" in ('outside', 'own', 'possibly_own')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.social_account_health": {
       "name": "social_account_health",
       "schema": "",
@@ -11608,36 +11398,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "posts_read_at": {
-          "name": "posts_read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posts_read_state": {
-          "name": "posts_read_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posts_read_reason": {
-          "name": "posts_read_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posts_cursor": {
-          "name": "posts_cursor",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posts_reconciled_at": {
-          "name": "posts_reconciled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -11680,23 +11440,10 @@
             "credential_id",
             "network_id"
           ]
-        },
-        "social_accounts_workspace_target_key": {
-          "name": "social_accounts_workspace_target_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "credential_id",
-            "network_id"
-          ]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "social_accounts_posts_read_check": {
-          "name": "social_accounts_posts_read_check",
-          "value": "\"social_accounts\".\"posts_read_state\" in ('reading', 'ok', 'failed')"
-        },
         "social_accounts_about_check": {
           "name": "social_accounts_about_check",
           "value": "char_length(\"social_accounts\".\"run_by\") <= 200 and char_length(\"social_accounts\".\"angle\") <= 200"

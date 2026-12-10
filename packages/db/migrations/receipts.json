@@ -693,11 +693,15 @@
       "sha256": "34e97757d905a89940d18c837c594c12c317e6a632d2946fff0b562f5e2bcb4c",
       "description": "Operator holds in schema system: a Workspace, Organization or deployment hold no member can lift, read by the Dispatcher through system.operator_hold_of, released by the worker after a lift, and set or lifted by the owner only"
     },
-    "0169_mailbox_pause_provider_abuse.sql": {
+    "0169_auth_rate_limit.sql": {
+      "sha256": "47476ac23fac348071e3136c7374a32697d00fe3d21a3ac694cd601df75ecefb",
+      "description": "Add auth.rate_limit for Better Auth's rate limit counters, so every API process shares them and a restart keeps them, and grant the app role access"
+    },
+    "0170_mailbox_pause_provider_abuse.sql": {
       "sha256": "89aa724013fd52b48ee55381890fbc6032788cb391513ba8085896219b4bd95a",
       "description": "Adds provider_abuse to the Mailbox pause reasons, so a provider refusing an email as abuse pauses the Mailbox until a person resumes it"
     },
-    "0170_mailbox_ramp.sql": {
+    "0171_mailbox_ramp.sql": {
       "sha256": "076dbb82bb7dff31c77722949093d4dd1d15c9b3b96c3d2ef4d0b56694a5bea9",
       "description": "A new Mailbox's ramp: ramp_limit and ramp_clean_since on credentials, added empty so every Mailbox connected before stays established, with defaults of 20 and now() for each one connected after"
     }

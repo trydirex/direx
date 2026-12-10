@@ -1,5 +1,5 @@
 {
-  "id": "d8e1ffaa-b04e-43a0-b867-8afbee675f48",
+  "id": "e3f74ebe-ef63-40cb-a6de-5ba08239d452",
   "prevId": "4d741e98-7fe4-4cf7-a7c6-35376819e4d5",
   "version": "7",
   "dialect": "postgresql",
@@ -1618,7 +1618,7 @@
         },
         "credentials_pause_check": {
           "name": "credentials_pause_check",
-          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'provider_abuse', 'person')"
+          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'person')"
         },
         "credentials_send_hours_check": {
           "name": "credentials_send_hours_check",
@@ -19746,6 +19746,68 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "auth.rate_limit": {
+      "name": "rate_limit",
+      "schema": "auth",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_request": {
+          "name": "last_request",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "rate_limit_last_request_idx": {
+          "name": "rate_limit_last_request_idx",
+          "columns": [
+            {
+              "expression": "last_request",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "rate_limit_key_unique": {
+          "name": "rate_limit_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "key"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

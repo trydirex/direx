@@ -700,6 +700,10 @@
     "0170_mailbox_pause_provider_abuse.sql": {
       "sha256": "89aa724013fd52b48ee55381890fbc6032788cb391513ba8085896219b4bd95a",
       "description": "Adds provider_abuse to the Mailbox pause reasons, so a provider refusing an email as abuse pauses the Mailbox until a person resumes it"
+    },
+    "0171_handover_pending_batch.sql": {
+      "sha256": "a8deca9b8e4631c9ecf30badfae249e33838a7928263876037f42eabda37f8d6",
+      "description": "Persist a handover's selected address IDs before verification so a deferred batch can resume."
     }
   }
 }

@@ -1188,8 +1188,15 @@
     {
       "idx": 169,
       "version": "7",
-      "when": 1795273515561,
-      "tag": "0169_mailbox_pause_provider_abuse",
+      "when": 1795240000004,
+      "tag": "0169_auth_rate_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796876088532,
+      "tag": "0170_mailbox_pause_provider_abuse",
       "breakpoints": true
     }
   ]

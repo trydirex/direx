@@ -1,5 +1,5 @@
 {
-  "id": "7dd55bf0-ca58-410f-bb7a-f1df94552195",
+  "id": "2a425ddc-1367-4892-b7df-90f9a12d6959",
   "prevId": "e3f74ebe-ef63-40cb-a6de-5ba08239d452",
   "version": "7",
   "dialect": "postgresql",
@@ -1618,7 +1618,7 @@
         },
         "credentials_pause_check": {
           "name": "credentials_pause_check",
-          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'person')"
+          "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'provider_abuse', 'person')"
         },
         "credentials_send_hours_check": {
           "name": "credentials_send_hours_check",
@@ -13309,12 +13309,6 @@
         "cursor": {
           "name": "cursor",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_address_ids": {
-          "name": "pending_address_ids",
-          "type": "uuid[]",
           "primaryKey": false,
           "notNull": false
         },

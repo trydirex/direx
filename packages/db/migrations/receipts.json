@@ -697,7 +697,11 @@
       "sha256": "47476ac23fac348071e3136c7374a32697d00fe3d21a3ac694cd601df75ecefb",
       "description": "Add auth.rate_limit for Better Auth's rate limit counters, so every API process shares them and a restart keeps them, and grant the app role access"
     },
-    "0170_handover_pending_batch.sql": {
+    "0170_mailbox_pause_provider_abuse.sql": {
+      "sha256": "89aa724013fd52b48ee55381890fbc6032788cb391513ba8085896219b4bd95a",
+      "description": "Adds provider_abuse to the Mailbox pause reasons, so a provider refusing an email as abuse pauses the Mailbox until a person resumes it"
+    },
+    "0171_handover_pending_batch.sql": {
       "sha256": "a8deca9b8e4631c9ecf30badfae249e33838a7928263876037f42eabda37f8d6",
       "description": "Persist a handover's selected address IDs before verification so a deferred batch can resume."
     }

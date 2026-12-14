@@ -704,6 +704,10 @@
     "0171_outside_posts.sql": {
       "sha256": "033ca8f124801e0e132e7166786852a78300b8b38b439dce30ed6e6bb5e7c9b6",
       "description": "Create outside_posts, the posts each Social account published outside Direx (ADR 0039), with forced RLS, a paired foreign key to social_accounts that cascades on disconnect, and the system.sweep_outside_posts retention sweep; add the posts read state columns to social_accounts"
+    },
+    "0172_org_owner_lock.sql": {
+      "sha256": "a8510a366e9865ed82cff0de61c0dd2f80349f35cd3d882aa3a3c475fd3ad73f",
+      "description": "Add system.lock_org_standing, which takes the row lock, shared, of each live Workspace a user owns in an Organization, then reads their standing there again, so adding a Workspace checks the caller is still an Owner in the inserting transaction"
     }
   }
 }

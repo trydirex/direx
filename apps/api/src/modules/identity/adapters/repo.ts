@@ -24,11 +24,23 @@ export async function insertOrganization(a: { userId: string; orgName: string; w
   return { orgId, workspaceId };
 }
 
-/** Adds a Workspace to an existing Organization, with `userId` as its Owner. */
+/**
+ * Adds a Workspace to an existing Organization, with `userId` as its Owner, if they are still an Owner
+ * of a live Workspace there. The check holds the row lock of each Workspace they own until the insert
+ * commits, the lock role changes, removals and deletion take, so none of those can land in between.
+ * Otherwise returns their standing: `member` or null.
+ */
 export async function insertWorkspace(a: { userId: string; orgId: string; name: string; now: Date }) {
   const workspaceId = crypto.randomUUID();
-  await withWorkspace(workspaceId, (tx) => insertOwnedWorkspace(tx, { workspaceId, ...a }));
-  return workspaceId;
+  return withWorkspace(workspaceId, async (tx) => {
+    const { rows } = await tx.execute<{ standing: "owner" | "member" | null }>(
+      sql`select system.lock_org_standing(${a.userId}::uuid, ${a.orgId}::uuid) as standing`,
+    );
+    const standing = rows[0]?.standing ?? null;
+    if (standing !== "owner") return { ok: false as const, standing };
+    await insertOwnedWorkspace(tx, { workspaceId, ...a });
+    return { ok: true as const, workspaceId };
+  });
 }
 
 async function insertOwnedWorkspace(tx: WorkspaceTx, a: { workspaceId: string; orgId: string; userId: string; name: string; now: Date }) {

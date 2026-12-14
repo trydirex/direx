@@ -151,3 +151,63 @@ test("Admission.canCreateWorkspace is asked only for an Owner, with the Organiza
   allow = true;
   expect((await add(a)).status).toBe(201);
 });
+
+test("an Owner removed, demoted or left without a live Workspace after the first check gets no Workspace", async () => {
+  // canCreateWorkspace runs between the first check and the insert, so each change lands in that window.
+  let between = async () => {};
+  const racing = testIdentity({ admission: { ...selfHostAdmission({ devMode: true }), canCreateWorkspace: async () => (await between(), true) } });
+  const add = (cookie: string, orgId: string) => racing.call(`/api/orgs/${orgId}/workspaces`, cookie, { method: "POST", body: { name: "Late" } });
+  const myWorkspaces = async (cookie: string) => ((await (await racing.call("/api/me/workspaces", cookie)).json()) as { workspaces: unknown[] }).workspaces.length;
+
+  const a = await racing.signIn();
+  const me = (await (await racing.call("/api/me", a)).json()) as { user: { id: string } };
+  const { organization, workspace } = await racing.createOrg(a, "Raced");
+  const other = await racing.addMember(a, workspace.id, "owner");
+  const member = (to?: string) => racing.call(`/api/w/${workspace.id}/members/${me.user.id}`, other.cookie, to ? { method: "PATCH", body: { role: to } } : { method: "DELETE" });
+
+  between = async () => void expect((await member("admin")).status).toBe(200);
+  const demoted = await add(a, organization.id);
+  expect(demoted.status).toBe(403);
+  expect(await demoted.json()).toEqual({ error: "owner_required" });
+  expect(await myWorkspaces(a)).toBe(1);
+
+  between = async () => void expect((await member()).status).toBe(200);
+  expect((await member("owner")).status).toBe(200);
+  expect((await add(a, organization.id)).status).toBe(404);
+  expect(await myWorkspaces(a)).toBe(0);
+
+  const b = await racing.signIn();
+  const own = await racing.createOrg(b, "Deleted");
+  between = async () => void expect((await racing.call(`/api/w/${own.workspace.id}`, b, { method: "DELETE" })).status).toBe(200);
+  expect((await add(b, own.organization.id)).status).toBe(404);
+  expect(await myWorkspaces(b)).toBe(0);
+});
+
+test("a removal holding the Workspace lock makes the insert wait, and the insert sees it", async () => {
+  const a = await signIn();
+  const me = (await (await call("/api/me", a)).json()) as { user: { id: string } };
+  const { organization, workspace } = await createOrg(a, "Locked");
+  const blocker = await ownerClient();
+  let running: ReturnType<typeof addWorkspace> | undefined;
+  try {
+    // As members.ts does: the Workspace row lock, then the change, not yet committed.
+    await blocker.query("begin");
+    const { rows } = await blocker.query("select pg_backend_pid() as pid from workspaces where id = $1 for update", [workspace.id]);
+    await blocker.query("update workspace_members set role = 'admin' where workspace_id = $1 and user_id = $2", [workspace.id, me.user.id]);
+    running = addWorkspace(a, organization.id);
+    const waiting = async () => {
+      const { rows: w } = await blocker.query("select exists(select from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as waiting", [rows[0].pid]);
+      return w[0].waiting;
+    };
+    await expect.poll(waiting).toBe(true);
+    await blocker.query("commit");
+  } finally {
+    await blocker.end();
+  }
+  const res = await running!;
+  expect(res.status).toBe(403);
+  expect(await res.json()).toEqual({ error: "owner_required" });
+  const db = await ownerClient();
+  const { rows } = await db.query(`select count(*)::int as n from workspaces where org_id = $1`, [organization.id]).finally(() => db.end());
+  expect(rows).toEqual([{ n: 1 }]);
+});

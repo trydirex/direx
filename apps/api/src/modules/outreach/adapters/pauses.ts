@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Every SQL statement of a Mailbox's pause and ramp, which live in credential columns beside its pace.
+// Every SQL statement of a Mailbox's pause and ramp, which live in credential columns beside its pace,
+// and of its last domain answer beside them.
 import { actions, credentials } from "@direx/db/schema";
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { RAMP_FLOOR, type RampState } from "../domain/ramp";
@@ -37,6 +38,16 @@ export async function setPause(tx: OutreachTx, credentialId: string, p: { reason
 
 export async function clearPause(tx: OutreachTx, credentialId: string, at: Date): Promise<void> {
   await tx.update(credentials).set({ pausedAt: null, pauseReason: null, pausedBy: null, resumedAt: at }).where(live(credentialId));
+}
+
+/** What DNS last said about the Mailbox's domain, and when; both null until first read or when there is no such Mailbox. */
+export async function domainAuthOf(tx: OutreachTx, credentialId: string): Promise<{ authenticated: boolean | null; checkedAt: Date | null }> {
+  const [row] = await tx.select({ authenticated: credentials.domainAuthenticated, checkedAt: credentials.domainCheckedAt }).from(credentials).where(live(credentialId));
+  return row ?? { authenticated: null, checkedAt: null };
+}
+
+export async function setDomainAuth(tx: OutreachTx, credentialId: string, authenticated: boolean, at: Date): Promise<void> {
+  await tx.update(credentials).set({ domainAuthenticated: authenticated, domainCheckedAt: at }).where(live(credentialId));
 }
 
 /** Every paused Mailbox in the Workspace. */

@@ -304,6 +304,27 @@ const domainRoute = createRoute({
   request: { params: ws.extend({ credentialId: z.uuid() }) },
   responses: { 200: json(DomainReport, "What DNS says about the domain the Mailbox sends from, read now"), ...errors },
 });
+const MailboxRamp = z
+  .object({
+    ramp: z.number().int().nullable().openapi({ description: "The most it plans a day below its daily limit while new; null when it has no ramp" }),
+    dailyLimit: z.number().int(),
+    mayEstablish: z.boolean().openapi({ description: "Still at the floor and not paused, so a person may say it is established" }),
+  })
+  .openapi("MailboxRamp");
+const rampRoute = createRoute({
+  method: "get",
+  path: "/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/ramp",
+  middleware: [requirePermission("workspace.read")],
+  request: { params: ws.extend({ credentialId: z.uuid() }) },
+  responses: { 200: json(MailboxRamp, "The Mailbox's ramp beside its daily limit"), ...errors },
+});
+const establishedRoute = createRoute({
+  method: "post",
+  path: "/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/established",
+  middleware: [requirePermission("credential.connect")],
+  request: { params: ws.extend({ credentialId: z.uuid() }) },
+  responses: { 200: json(Ok, "Its ramp starts higher"), ...errors },
+});
 const pausesRoute = createRoute({
   method: "get",
   path: "/api/w/{workspaceId}/outreach/mailbox-pauses",
@@ -349,6 +370,17 @@ export function outreachRoutes(deps: { outreach: () => Outreach; outsideTouches?
       const m = c.get("member");
       const r = await pauses().set(workspaceId, credentialId, c.req.valid("json").paused, { userId: m.userId, mayResume: can(m.role, "item.approve") });
       return r.ok ? c.json({ ok: true as const }, 200) : c.json({ error: r.reason }, r.reason === "forbidden" ? 403 : 404);
+    });
+    app.openapi(rampRoute, async (c) => {
+      const { workspaceId, credentialId } = c.req.valid("param");
+      const r = await pauses().ramp(workspaceId, credentialId);
+      return r ? c.json(r, 200) : c.json({ error: "not_found" }, 404);
+    });
+    // Only a Mailbox still at the floor can start higher, as with a Social account.
+    app.openapi(establishedRoute, async (c) => {
+      const { workspaceId, credentialId } = c.req.valid("param");
+      const r = await pauses().establish(workspaceId, credentialId);
+      return r.ok ? c.json({ ok: true as const }, 200) : c.json({ error: r.reason }, r.reason === "not_found" ? 404 : 409);
     });
   }
 

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A new Mailbox's ramp: it plans 20 emails a day below its daily limit, grows a step after clean days
 // with an email sent, starts its clean days again after a bounce, and halves on a bounce pause, an
-// abuse refusal or a sending-limit refusal. A Mailbox connected before the ramp has none.
+// abuse refusal or a sending-limit refusal. A Mailbox connected before the ramp has none, and a person
+// may start one still at the floor higher.
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import { afterAll, expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
 import { testIdentity } from "../identity/test-auth";
@@ -9,7 +11,7 @@ import { mailboxPace, planMailbox } from "../schedule/index";
 import { rampOf } from "./adapters/pauses";
 import { inWorkspace } from "./adapters/repo";
 import { halveRamp, sweepRamp } from "./domain/ramp";
-import { pauseOnProviderAbuse, slowOnSendingLimit, sweepRamps } from "./index";
+import { createMailboxPauses, outreachRoutes, pauseOnProviderAbuse, slowOnSendingLimit, sweepRamps, type Outreach } from "./index";
 
 const DAY = 86_400_000;
 const SEND = "com.trydirex.gmail/email.send";
@@ -28,8 +30,12 @@ test("halving never goes below the floor, and the sweep steps only after clean d
   expect(sweepRamp({ ...s, bounced: 1 }, at(5))).toEqual({ ramp: 20, restart: true });
 });
 
-const { signIn, createOrg } = testIdentity();
-const W = (await createOrg(await signIn())).workspace.id;
+const { routes, signIn, createOrg, call, addMember } = testIdentity();
+// Only the ramp routes run here; nothing resumes a paused Mailbox.
+const unused = (): never => { throw new Error("not used here"); };
+(routes as unknown as OpenAPIHono).route("/", outreachRoutes({ outreach: unused as () => Outreach, pauses: () => createMailboxPauses({ ledger: unused }) }));
+const cookie = await signIn();
+const W = (await createOrg(cookie)).workspace.id;
 const db = await ownerClient();
 afterAll(() => db.end());
 const q = async (text: string, values: unknown[] = []) => (await db.query(text, values)).rows;
@@ -144,4 +150,39 @@ test("a sending limit committed during the sweep preserves the reduced ramp and 
     await sweep;
   }
   expect(await inWorkspace(W, (tx) => rampOf(tx, id))).toMatchObject({ ramp: 20, cleanSince: warnedAt });
+});
+
+test("a person may start a new Mailbox at the established ramp, only while it is at the floor and not paused", async () => {
+  const id = await mailbox();
+  const old = await mailbox(true);
+  const read = async (credentialId: string, who = cookie) => {
+    const r = await call(`/api/w/${W}/outreach/mailboxes/${credentialId}/ramp`, who);
+    return { status: r.status, body: await r.json() };
+  };
+  const establish = (credentialId: string, who = cookie) => call(`/api/w/${W}/outreach/mailboxes/${credentialId}/established`, who, { method: "POST" });
+
+  expect(await read(id)).toEqual({ status: 200, body: { ramp: 20, dailyLimit: 50, mayEstablish: true } });
+  expect((await read(old)).body).toEqual({ ramp: null, dailyLimit: 50, mayEstablish: false });
+  expect((await read(crypto.randomUUID())).status).toBe(404);
+
+  // A viewer may read the ramp, not raise it.
+  const viewer = (await addMember(cookie, W, "viewer")).cookie;
+  expect((await read(id, viewer)).status).toBe(200);
+  expect((await establish(id, viewer)).status).toBe(403);
+
+  // A paused Mailbox waits for its resume first.
+  await q("update credentials set paused_at = now(), pause_reason = 'person' where id = $1", [id]);
+  expect((await read(id)).body.mayEstablish).toBe(false);
+  expect(await (await establish(id)).json()).toEqual({ error: "not_at_floor" });
+  await q("update credentials set paused_at = null, pause_reason = null where id = $1", [id]);
+
+  const before = Date.now();
+  expect((await establish(id)).status).toBe(200);
+  expect(await inWorkspace(W, (tx) => rampOf(tx, id))).toMatchObject({ ramp: 50 });
+  expect((await inWorkspace(W, (tx) => rampOf(tx, id)))!.cleanSince.getTime()).toBeGreaterThanOrEqual(before - 1000);
+  // Once, and never for a Mailbox with no ramp or one that isn't there.
+  expect((await establish(id)).status).toBe(409);
+  expect((await establish(old)).status).toBe(409);
+  expect(await ramp(old)).toBeNull();
+  expect((await establish(crypto.randomUUID())).status).toBe(404);
 });

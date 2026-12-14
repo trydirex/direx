@@ -6,6 +6,8 @@
 
 /** [DEFAULT] Where a new Mailbox starts, and the least a halving leaves. */
 export const RAMP_FLOOR = 20;
+/** [DEFAULT] Where a Mailbox a person calls established starts: older, already sending, so above the floor. */
+export const RAMP_ESTABLISHED = 50;
 /** [DEFAULT] How much one step adds. */
 export const RAMP_STEP = 10;
 /** [DEFAULT] Clean days, with at least one email sent, before the ramp grows a step. */

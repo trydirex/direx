@@ -276,6 +276,31 @@ export const personKeys = pgTable(
   ],
 );
 
+// What a Person is to the Workspace, such as one of its own customers, with the name and company the
+// list that added the role gave. One row per Person and role; a later import changes only the name and company.
+export const personRoles = pgTable(
+  "person_roles",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    personId: uuid("person_id").notNull(),
+    role: text("role").notNull(),
+    name: text("name"),
+    company: text("company"),
+    addedBy: uuid("added_by")
+      .notNull()
+      .references(() => user.id),
+    at: tz("at").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "person_roles_pkey", columns: [t.workspaceId, t.personId, t.role] }),
+    foreignKey({ name: "person_roles_person_fk", columns: [t.workspaceId, t.personId], foreignColumns: [people.workspaceId, people.id] }),
+    index("person_roles_workspace_id_role_idx").on(t.workspaceId, t.role),
+    check("person_roles_role_check", sql`${t.role} in ('customer')`),
+    check("person_roles_name_check", sql`length(${t.name}) <= 200`),
+    check("person_roles_company_check", sql`length(${t.company}) <= 200`),
+  ],
+);
+
 // One row per distinct key value in a workspace. addKey locks it before looking for other
 // records with the key, so two records given the same key at once always find each other.
 export const identityKeys = pgTable(
@@ -525,6 +550,11 @@ export const credentials = pgTable(
     pauseReason: text("pause_reason"),
     pausedBy: uuid("paused_by").references(() => user.id),
     resumedAt: tz("resumed_at"),
+    // A new Mailbox's ramp: the most it sends a day below its daily limit, raised by the nightly sweep
+    // after clean sending days and halved by a pause or a provider's refusal. Null for an established
+    // Mailbox, every one connected before the ramp, which sends up to its daily limit.
+    rampLimit: integer("ramp_limit").default(20),
+    rampCleanSince: tz("ramp_clean_since").defaultNow(),
     // The OAuth app that issued an oauth2 grant: its owner and client id, since a refresh token works
     // only with that app. Null for any other credential, and for grants made before these were kept.
     // Columns, not meta: meta feeds the header check's settings hash.
@@ -536,6 +566,7 @@ export const credentials = pgTable(
     check("credentials_app_check", sql`(${t.appOwner} is null) = (${t.appClientId} is null) and ${t.appOwner} in ('workspace', 'platform', 'deployment', 'sign_in')`),
     check("credentials_daily_limit_check", sql`${t.dailyLimit} between 1 and 500`),
     check("credentials_pause_check", sql`(${t.pausedAt} is null) = (${t.pauseReason} is null) and ${t.pauseReason} in ('bounces', 'provider_abuse', 'person')`),
+    check("credentials_ramp_check", sql`(${t.rampLimit} is null) = (${t.rampCleanSince} is null) and (${t.rampLimit} is null or ${t.rampLimit} between 1 and 500)`),
     check("credentials_send_hours_check", sql`0 <= ${t.sendFrom} and ${t.sendFrom} < ${t.sendUntil} and ${t.sendUntil} <= 1440`),
     foreignKey({
       name: "credentials_workspace_fk",

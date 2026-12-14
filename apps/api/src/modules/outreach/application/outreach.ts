@@ -7,7 +7,7 @@ import { storedSpec, touchOf } from "@direx/plugin-sdk/host";
 import { credentialLabel, credentialSettings } from "../../credentials";
 import type { Items, ItemView, Warning } from "../../items";
 import type { Actor, Ledger, SnapshotEntry } from "../../ledger";
-import { addKey, createPerson, emailsOfGroup, listPeople, normaliseKey, personIdWithEmail, type PersonRow } from "../../people";
+import { emailsOfGroup, findOrCreateByEmail, listPeople, normaliseKey, personIdWithEmail, type PersonRow } from "../../people";
 import { contactSummaries, countReplies, suppressionReasons, emailForToken, eligibilityOf, inWorkspace, insertToken, readSettings, saveEligibility, readSignal, saveSettings, subscribedAmong, suppress, suppressionDetails, undoReplySuppressions, type OutreachTx } from "../adapters/repo";
 import { eligibilityWarnings, notEligible, type Basis, type Confidence, type EntityType } from "../domain/eligibility";
 import { isPublicHttps, optOutFooter } from "../domain/footer";
@@ -177,9 +177,7 @@ export function createOutreach(deps: OutreachDeps) {
     const found = await inWorkspace(workspaceId, (tx) => personIdWithEmail(tx, key.value));
     if (found) return { ok: true, id: found, existed: true } as const;
     await deps.readBack?.(workspaceId, key.value);
-    const id = await createPerson(workspaceId);
-    const added = await addKey(workspaceId, id, "email", key.value);
-    return added.ok ? ({ ok: true, id, existed: false } as const) : ({ ok: false, reason: "bad_email" } as const);
+    return { ok: true, ...(await findOrCreateByEmail(workspaceId, key.value)) } as const;
   }
 
   return {
@@ -257,10 +255,10 @@ export function createOutreach(deps: OutreachDeps) {
     },
 
     /** Adds a Person, or finds the one with this email, and records why they may be contacted. `existed` says the record replaced one. */
-    async addPerson(workspaceId: string, a: EligibilityInput & { email: string; userId: string }) {
+    async addPerson(workspaceId: string, a: EligibilityInput & { email: string; userId: string }, opts?: { preserveActiveConsent?: boolean }) {
       const person = await ensurePerson(workspaceId, a.email);
       if (!person.ok) return person;
-      await inWorkspace(workspaceId, (tx) =>
+      const saved = await inWorkspace(workspaceId, (tx) =>
         saveEligibility(tx, {
           workspaceId,
           personId: person.id,
@@ -273,12 +271,12 @@ export function createOutreach(deps: OutreachDeps) {
           countryConfidence: a.confidence ?? "stated",
           recordedBy: a.userId,
           recordedAt: now(),
-        }),
+        }, opts?.preserveActiveConsent),
       );
       // A new record may answer why mail to them was held. Every check runs again, so one that still
       // doesn't count holds it again.
       // ponytail: one scan of held Actions per saved Person; batch per import if large lists get slow.
-      await deps.ledger?.().resumeHeldBy(workspaceId, "not_eligible", { userId: a.userId }, async (_tx, held) => held.personId === person.id);
+      if (saved) await deps.ledger?.().resumeHeldBy(workspaceId, "not_eligible", { userId: a.userId }, async (_tx, held) => held.personId === person.id);
       return person;
     },
 

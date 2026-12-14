@@ -4,6 +4,7 @@
 import { expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
 import { app } from "../../main";
+import { deploymentFromEnv } from "../models/index";
 import { TEST_SECRET, testIdentity } from "./test-auth";
 
 process.env.DIREX_AUTH_SECRET = TEST_SECRET;
@@ -84,6 +85,8 @@ const OUTSIDE = [
   "DELETE /api/door/v1/w/:workspaceId/mcp",
   // The door's own OpenAPI document: its readers' shapes, no Workspace data.
   "GET /api/door/v1/openapi.json",
+  // The built web app (DIREX_WEB_DIST, set in the image): static files and index.html, no Workspace data.
+  ...(process.env.DIREX_WEB_DIST ? ["GET /*"] : []),
 ];
 
 const a = await signIn();
@@ -529,6 +532,11 @@ test("a member of W1 gets 404 on every W2 route; W2's Owner does not", async () 
     // A tracking domain W2 never added is its own 404 (ADR 0035).
     if (key.includes("/tracking/domains/:id")) continue;
     const reply = await send(key, b);
+    // Cloud offers no any-SMTP form, so W2's Owner gets the route's own refusal, past the Workspace check.
+    if (key === "POST /api/w/:workspaceId/mailboxes/:connection" && deploymentFromEnv() === "cloud") {
+      expect([reply.status, await reply.json()], key).toEqual([404, { error: "unknown_connection" }]);
+      continue;
+    }
     expect([401, 404], key).not.toContain(reply.status);
     if (key === "DELETE /api/w/:workspaceId/external-tokens/:tokenId") {
       expect([reply.status, await reply.json()]).toEqual([200, { ok: true }]);

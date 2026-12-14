@@ -2,6 +2,7 @@
 // Organizations, the Workspace list and the request context (I4, I5, the 404 rule).
 import { expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
+import { selfHostAdmission } from "./application/admission";
 import { testIdentity } from "./test-auth";
 
 const { signIn, call, createOrg, addMember } = testIdentity();
@@ -80,4 +81,69 @@ test("names are required", async () => {
   const cookie = await signIn();
   const res = await call("/api/orgs", cookie, { method: "POST", body: { name: " ", workspaceName: "y" } });
   expect(res.status).toBe(400);
+});
+
+const addWorkspace = (cookie: string | undefined, orgId: string, name = "Second brand") =>
+  call(`/api/orgs/${orgId}/workspaces`, cookie, { method: "POST", body: { name } });
+
+test("an Owner adds a Workspace to their Organization and becomes its only member, as Owner", async () => {
+  const a = await signIn();
+  const first = await createOrg(a, "Agency");
+  const admin = await addMember(a, first.workspace.id, "admin");
+
+  const res = await addWorkspace(a, first.organization.id, "  Client B  ");
+  expect(res.status).toBe(201);
+  const { workspace } = (await res.json()) as { workspace: { id: string; name: string; role: string } };
+  expect(workspace).toEqual({ id: expect.any(String), name: "Client B", role: "owner" });
+
+  const mine = (await (await call("/api/me/workspaces", a)).json()) as { workspaces: { id: string; organization: { id: string } }[] };
+  expect(mine.workspaces.find((w) => w.id === workspace.id)?.organization.id).toBe(first.organization.id);
+  const members = (await (await call(`/api/w/${workspace.id}/members`, a)).json()) as { members: { role: string }[] };
+  expect(members.members.map((m) => m.role)).toEqual(["owner"]);
+  // Members of the first Workspace are not carried over.
+  expect((await call(`/api/w/${workspace.id}`, admin.cookie)).status).toBe(404);
+  const db = await ownerClient();
+  const { rows } = await db.query(`select event from workspace_audit where workspace_id = $1`, [workspace.id]).finally(() => db.end());
+  expect(rows).toEqual([{ event: "workspace.created" }]);
+});
+
+test("only an Owner of a live Workspace in the Organization may add one; others get 403 or 404", async () => {
+  const [a, outsider] = [await signIn(), await signIn()];
+  const { organization, workspace } = await createOrg(a, "Owned");
+  const admin = await addMember(a, workspace.id, "admin");
+
+  expect(await (await addWorkspace(admin.cookie, organization.id)).json()).toEqual({ error: "owner_required" });
+  expect((await addWorkspace(admin.cookie, organization.id)).status).toBe(403);
+  for (const orgId of [organization.id, crypto.randomUUID(), "not-a-uuid"]) {
+    const res = await addWorkspace(outsider, orgId);
+    expect(res.status).toBe(404);
+  }
+  expect((await addWorkspace(undefined, organization.id)).status).toBe(401);
+  expect((await addWorkspace(a, organization.id, " ")).status).toBe(400);
+
+  // Once its only Workspace is deleted, the Organization is gone to its Owner too.
+  expect((await call(`/api/w/${workspace.id}`, a, { method: "DELETE" })).status).toBe(200);
+  expect((await addWorkspace(a, organization.id)).status).toBe(404);
+});
+
+test("Admission.canCreateWorkspace is asked only for an Owner, with the Organization, and can refuse", async () => {
+  const asked: [string, string][] = [];
+  let allow = false;
+  const capped = testIdentity({
+    admission: { ...selfHostAdmission({ devMode: true }), canCreateWorkspace: async (userId, orgId) => (asked.push([userId, orgId]), allow) },
+  });
+  const a = await capped.signIn();
+  const { organization, workspace } = await capped.createOrg(a, "Capped");
+  const admin = await capped.addMember(a, workspace.id, "admin");
+  const me = (await (await capped.call("/api/me", a)).json()) as { user: { id: string } };
+  const add = (cookie: string) => capped.call(`/api/orgs/${organization.id}/workspaces`, cookie, { method: "POST", body: { name: "More" } });
+
+  expect((await add(admin.cookie)).status).toBe(403);
+  expect(asked).toEqual([]);
+  const refused = await add(a);
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toEqual({ error: "cannot_create_workspace" });
+  expect(asked).toEqual([[me.user.id, organization.id]]);
+  allow = true;
+  expect((await add(a)).status).toBe(201);
 });

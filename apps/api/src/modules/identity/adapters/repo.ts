@@ -19,18 +19,38 @@ export async function insertOrganization(a: { userId: string; orgName: string; w
   // No RETURNING on the Organization: it becomes readable only once its Workspace exists.
   await withWorkspace(workspaceId, async (tx) => {
     await tx.insert(organizations).values({ id: orgId, name: a.orgName, createdAt: a.now });
-    await tx.insert(workspaces).values({ id: workspaceId, orgId, name: a.workspaceName, createdAt: a.now });
-    await tx.insert(workspaceMembers).values({ workspaceId, userId: a.userId, role: "owner", createdAt: a.now });
-    await tx.insert(workspaceAudit).values({
-      workspaceId,
-      event: "workspace.created",
-      subjectUserId: a.userId,
-      toRole: "owner",
-      actorUserId: a.userId,
-      at: a.now,
-    });
+    await insertOwnedWorkspace(tx, { workspaceId, orgId, userId: a.userId, name: a.workspaceName, now: a.now });
   });
   return { orgId, workspaceId };
+}
+
+/** Adds a Workspace to an existing Organization, with `userId` as its Owner. */
+export async function insertWorkspace(a: { userId: string; orgId: string; name: string; now: Date }) {
+  const workspaceId = crypto.randomUUID();
+  await withWorkspace(workspaceId, (tx) => insertOwnedWorkspace(tx, { workspaceId, ...a }));
+  return workspaceId;
+}
+
+async function insertOwnedWorkspace(tx: WorkspaceTx, a: { workspaceId: string; orgId: string; userId: string; name: string; now: Date }) {
+  const { workspaceId, userId, now } = a;
+  await tx.insert(workspaces).values({ id: workspaceId, orgId: a.orgId, name: a.name, createdAt: now });
+  await tx.insert(workspaceMembers).values({ workspaceId, userId, role: "owner", createdAt: now });
+  await tx.insert(workspaceAudit).values({ workspaceId, event: "workspace.created", subjectUserId: userId, toRole: "owner", actorUserId: userId, at: now });
+}
+
+/**
+ * Whether the user is an Owner of a live Workspace in the Organization (`owner`), a member of one in
+ * another role (`member`), or neither (null), read as that user.
+ */
+export function orgStanding(userId: string, orgId: string): Promise<"owner" | "member" | null> {
+  return withUser(userId, async (tx) => {
+    const rows = await tx
+      .select({ role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaces.workspaceId, workspaceMembers.workspaceId))
+      .where(and(eq(workspaceMembers.userId, userId), eq(workspaces.orgId, orgId), isNull(workspaces.deletedAt)));
+    return rows.some((r) => r.role === "owner") ? "owner" : rows.length ? "member" : null;
+  });
 }
 
 export function listMyWorkspaces(userId: string): Promise<MyWorkspace[]> {

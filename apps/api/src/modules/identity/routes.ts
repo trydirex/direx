@@ -4,7 +4,7 @@ import { APIError } from "better-auth/api";
 import { getCookie, setCookie } from "hono/cookie";
 import type { Auth } from "./adapters/auth";
 import { claimServer, isServerAdmin } from "./application/admission";
-import { createOrganization, listDeletedWorkspaces, listMyWorkspaces } from "./application/orgs";
+import { createOrganization, createWorkspace, listDeletedWorkspaces, listMyWorkspaces } from "./application/orgs";
 import { INVITE_COOKIE, type Admission } from "./domain/admission";
 import { ROLES } from "./domain/roles";
 import { readSession, requireMember, sessionWithinCap, steppedUp, type MemberEnv } from "./middleware";
@@ -66,6 +66,26 @@ const createOrgRoute = createRoute({
     403: json(ErrorBody, "cannot_create_organization: this server's Admission doesn't let the caller create one (on self-host, only a Server admin does)"),
   },
 });
+
+// Outside /api/w/, as the new Workspace has no member yet. Whether the caller may add one is read from
+// their own memberships in the Organization.
+const createWorkspaceRoute = createRoute({
+  method: "post",
+  path: "/api/orgs/{orgId}/workspaces",
+  request: {
+    params: z.object({ orgId: z.string() }),
+    body: { content: { "application/json": { schema: z.object({ name: Name }) } } },
+  },
+  responses: {
+    201: json(z.object({ workspace: Workspace }), "The new Workspace, with the caller as its Owner"),
+    400: json(ErrorBody, "Invalid request"),
+    401: json(ErrorBody, "Not signed in"),
+    403: json(ErrorBody, "owner_required: the caller is not an Owner of a live Workspace in the Organization; cannot_create_workspace: this server's Admission doesn't let the caller add one"),
+    404: json(ErrorBody, "No such Organization for this user"),
+  },
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const workspaceRoute = createRoute({
   method: "get",
@@ -213,6 +233,16 @@ export function identityRoutes(auth: () => Auth, baseURL: () => string, admissio
       if (!(await admission().canCreateOrganization(s.user.id))) return c.json({ error: "cannot_create_organization" }, 403);
       const { name, workspaceName } = c.req.valid("json");
       return c.json(await createOrganization(s.user.id, { orgName: name, workspaceName }), 201);
+    })
+    .openapi(createWorkspaceRoute, async (c) => {
+      const s = await readSession(auth, c);
+      if (!s) return c.json({ error: "not_signed_in" }, 401);
+      const { orgId } = c.req.valid("param");
+      // A malformed id is 404, as for a Workspace.
+      if (!UUID.test(orgId)) return c.json({ error: "not_found" }, 404);
+      const r = await createWorkspace(admission(), s.user.id, orgId, c.req.valid("json").name);
+      if (r.ok) return c.json({ workspace: r.workspace }, 201);
+      return r.reason === "not_found" ? c.json({ error: r.reason }, 404) : c.json({ error: r.reason }, 403);
     })
     .openapi(holdTokenRoute, (c) => {
       // Lax, so the cookie comes back on a provider's top-level redirect to the OAuth callback.

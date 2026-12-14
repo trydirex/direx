@@ -32,6 +32,11 @@ export type FirstRun = "sign_up" | "needs_link" | null;
 export type Admission = {
   admit(input: AdmitInput): Promise<AdmitResult>;
   canCreateOrganization(userId: string): Promise<boolean>;
+  /**
+   * Optional: whether an Owner in the Organization may add another Workspace to it, so a deployment
+   * can cap Workspaces per Organization. Core checks the Owner first; without this every Owner may.
+   */
+  canCreateWorkspace?(userId: string, orgId: string): Promise<boolean>;
   status(): Promise<ServerStatus>;
   /** Optional, so an Admission that leaves it out (cloud's) keeps today's sign-in page. */
   firstRun?(): Promise<FirstRun>;

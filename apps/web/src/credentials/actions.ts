@@ -166,6 +166,18 @@ export const domainQuery = (workspaceId: string, credentialId: string) =>
     queryFn: () => call(api.GET("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/domain", { params: { path: { workspaceId, credentialId } } })),
     staleTime: 10 * 60_000,
   });
+/** A Mailbox's ramp beside its daily limit. */
+export const rampKey = (workspaceId: string, credentialId: string) => inWorkspace(workspaceId, "mailbox-ramp", credentialId);
+export const rampQuery = (workspaceId: string, credentialId: string) =>
+  queryOptions({
+    queryKey: rampKey(workspaceId, credentialId),
+    queryFn: () => call(api.GET("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/ramp", { params: { path: { workspaceId, credentialId } } })),
+  });
+/** Starts a new Mailbox's ramp higher: the API's error code, or null when it saved. */
+export async function markEstablished(workspaceId: string, credentialId: string): Promise<string | null> {
+  const { error } = await api.POST("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/established", { params: { path: { workspaceId, credentialId } } });
+  return error ? error.error : null;
+}
 /** Pauses or resumes a Mailbox: the API's error code, or null when it saved. */
 export async function setPaused(workspaceId: string, credentialId: string, paused: boolean): Promise<string | null> {
   const { error } = await api.PUT("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/pause", { params: { path: { workspaceId, credentialId } }, body: { paused } });

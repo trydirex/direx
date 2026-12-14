@@ -107,6 +107,17 @@ time, and the Mailboxes take turns when their times match. A person keeps the Ma
 email in the Campaign came from, so a follow-up doesn't arrive from a stranger. A draft never
 changes Mailbox once written: taking a Mailbox off a step leaves its drafts on it.
 
+## A new Mailbox's pace
+
+A Mailbox you connect starts slowly: it sends at most 20 emails a day, below its daily limit, and
+the limit rises by 10 after two days with email sent and no bounces. A bounce starts the two days
+again, and a pause for bounces or a provider refusing an email halves it, never below 20. Its card says where
+it is. A new account that sends its full limit on day one is what mail providers flag as spam.
+
+If the account is older and already sends email, press **It's an established account** on its card
+while it is still at 20 and not paused. It then starts at 50. Mailboxes connected before this
+existed have no ramp and send up to their daily limit.
+
 ## The sending domain
 
 Each Mailbox's card shows what DNS says about the domain it sends from: whether it has MX records

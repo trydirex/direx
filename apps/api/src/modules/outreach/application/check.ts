@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The sending floors as a ledger check, run at claim and again at dispatch. Nothing here reads a
-// setting that could turn a floor off.
+// setting that could turn a floor off; the one deployment setting, requiring an authenticated
+// domain, only adds a floor.
 import { storedSpec } from "@direx/plugin-sdk/host";
 import type { SuppressionHasher } from "../../credentials";
 import type { Check } from "../../ledger";
@@ -9,6 +10,7 @@ import { PLACEMENT_EFFECTS } from "../../plugins";
 import { touchOf } from "../../schedule";
 import { eligibilityOf, hashedOptOut, hashedOptOutsExist, hasOpenSignal, readSettings, subscribedAmong, suppressionReasons, type OutreachTx } from "../adapters/repo";
 import { notEligible } from "../domain/eligibility";
+import { DOMAIN_UNAUTHENTICATED, domainAuthenticated } from "./domain-report";
 import { mailboxHold } from "./header-check";
 import { holdOf, holdResult } from "./holds";
 import { MAILBOX_PAUSED, isMailboxMailEffect, mailboxPaused } from "./mailboxes";
@@ -37,8 +39,11 @@ async function optedOutBefore(tx: OutreachTx, hasher: SuppressionHasher | undefi
   return hash ? hashedOptOut(tx, emails.map(hash)) : false;
 }
 
-/** `hasher` reads the opt-outs a purged Workspace of the same Organization left as hashes (ADR 0030 Q6). */
-export const outreachFloors = (repliesRead: RepliesRead, now: () => Date = () => new Date(), hasher?: SuppressionHasher): Check => async (tx, action) => {
+/**
+ * `hasher` reads the opt-outs a purged Workspace of the same Organization left as hashes (ADR 0030 Q6).
+ * `requireDomainAuth` holds cold and marketing mail until its Mailbox's domain passes SPF, DKIM and DMARC.
+ */
+export const outreachFloors = (repliesRead: RepliesRead, now: () => Date = () => new Date(), hasher?: SuppressionHasher, opts: { requireDomainAuth?: boolean } = {}): Check => async (tx, action) => {
   if (await sendingPaused(tx)) return { kind: "hold", reason: "workspace_paused" };
   const touch = touchOf(action.spec);
   // An effect that reaches a Person with no Touch is refused by the schedule's check. A placement
@@ -73,6 +78,8 @@ export const outreachFloors = (repliesRead: RepliesRead, now: () => Date = () =>
     // Until Direx has seen this Mailbox deliver its opt-out unchanged, a recipient's unsubscribe may never reach it.
     const mailbox = await mailboxHold(tx, action.credentialId);
     if (mailbox) return { kind: "hold", reason: mailbox };
+    // Gmail and Yahoo require SPF, DKIM and DMARC of bulk senders; a reply-like follow-up isn't bulk.
+    if (opts.requireDomainAuth && touchClass !== "sales_follow_up" && !(await domainAuthenticated(tx, action.credentialId))) return { kind: "hold", reason: DOMAIN_UNAUTHENTICATED };
   }
   const [record] = await eligibilityOf(tx, [personId]);
   const why = notEligible(touchClass, record ?? null, now());

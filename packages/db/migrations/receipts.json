@@ -716,6 +716,10 @@
     "0174_handover_pending_batch.sql": {
       "sha256": "a8deca9b8e4631c9ecf30badfae249e33838a7928263876037f42eabda37f8d6",
       "description": "Persist a handover's selected address IDs before verification so a deferred batch can resume."
+    },
+    "0175_mailbox_domain_auth.sql": {
+      "sha256": "89878e5dd244d79c29e967c0c760f16250fb2b920371bb0ff1f4b57004b57261",
+      "description": "A Mailbox's last domain answer: domain_authenticated and domain_checked_at on credentials, both empty until DNS is first read"
     }
   }
 }

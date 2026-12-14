@@ -81,6 +81,10 @@ test("names are required", async () => {
   const cookie = await signIn();
   const res = await call("/api/orgs", cookie, { method: "POST", body: { name: " ", workspaceName: "y" } });
   expect(res.status).toBe(400);
+  // A request with no body at all is a 400 too, not a 500 from the NOT NULL name.
+  expect((await call("/api/orgs", cookie, { method: "POST" })).status).toBe(400);
+  const { organization } = await createOrg(cookie);
+  expect((await call(`/api/orgs/${organization.id}/workspaces`, cookie, { method: "POST" })).status).toBe(400);
 });
 
 const addWorkspace = (cookie: string | undefined, orgId: string, name = "Second brand") =>

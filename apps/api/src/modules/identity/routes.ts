@@ -58,7 +58,7 @@ const deletedWorkspacesRoute = createRoute({
 const createOrgRoute = createRoute({
   method: "post",
   path: "/api/orgs",
-  request: { body: { content: { "application/json": { schema: z.object({ name: Name, workspaceName: Name }) } } } },
+  request: { body: { required: true, content: { "application/json": { schema: z.object({ name: Name, workspaceName: Name }) } } } },
   responses: {
     201: json(z.object({ organization: Organization, workspace: Workspace }), "The new Organization and its first Workspace"),
     400: json(ErrorBody, "Invalid request"),
@@ -74,7 +74,7 @@ const createWorkspaceRoute = createRoute({
   path: "/api/orgs/{orgId}/workspaces",
   request: {
     params: z.object({ orgId: z.string() }),
-    body: { content: { "application/json": { schema: z.object({ name: Name }) } } },
+    body: { required: true, content: { "application/json": { schema: z.object({ name: Name }) } } },
   },
   responses: {
     201: json(z.object({ workspace: Workspace }), "The new Workspace, with the caller as its Owner"),

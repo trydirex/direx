@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "vitest";
-import { isPublicHttps, optOutFooter, REPLY_STOP, TRACKED_PER_RECIPIENT } from "./domain/footer";
+import { isPublicHttps, optOutFooter, REPLY_STOP, TRACKED_PER_RECIPIENT, unsubscribeBaseFrom } from "./domain/footer";
 import { ownWords } from "./domain/reply-rules";
 
 test.each(["https://app.direx.example", "https://direx.example:8443/base", "https://203.0.113.7", "https://[2001:db8::1]"])("%s is public HTTPS", (url) => {
@@ -26,6 +26,16 @@ test.each([
   "not a url",
 ])("%s is not", (url) => {
   expect(isPublicHttps(url)).toBe(false);
+});
+
+test("an unsubscribe domain is a public HTTPS origin, and anything else stops the boot", () => {
+  expect(unsubscribeBaseFrom(undefined)).toBeNull();
+  expect(unsubscribeBaseFrom("")).toBeNull();
+  expect(unsubscribeBaseFrom("https://Unsub.Direx.example/")).toBe("https://unsub.direx.example");
+  expect(unsubscribeBaseFrom("https://unsub.direx.example:8443")).toBe("https://unsub.direx.example:8443");
+  for (const bad of ["http://unsub.direx.example", "https://localhost", "https://unsub.direx.example/u", "https://unsub.direx.example/?a=1", "https://unsub.direx.example/#x", "https://me:pw@unsub.direx.example", "unsub.direx.example"]) {
+    expect(() => unsubscribeBaseFrom(bad)).toThrow(`DIREX_UNSUBSCRIBE_BASE_URL must be a public https:// origin with no path, not ${bad}`);
+  }
 });
 
 test("the footer asks for a stop reply, and carries the link only when there is one", () => {

@@ -95,6 +95,11 @@ mail it sent.
   don't count again. Anyone who edits can also pause a Mailbox by hand.
 - If Direx can't read a Mailbox's replies, it holds that Mailbox's cold email until it can again.
 
+Each email's unsubscribe link points at the server's own address, or at
+`DIREX_UNSUBSCRIBE_BASE_URL` when the server sets one: a domain used for nothing else, so a spam
+filter that lists it never lists the domain you sign in at. Changing it applies to emails written
+after; links already written keep working as long as their old domain still reaches the server.
+
 Only an Owner can undo an opt-out, and only one that was read from a reply. They sign in again and
 give a reason. Direx keeps the reason with the original words, and a later "stop" opts the Person
 out again. Unsubscribe clicks and bounces can't be undone.

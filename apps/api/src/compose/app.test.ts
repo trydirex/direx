@@ -201,3 +201,10 @@ test("anyone can ask where this server's source is: Direx's own, the release it 
   vi.stubEnv("DIREX_SOURCE_URL", "https://git.example.com/our-direx");
   expect(await where()).toEqual([302, "https://git.example.com/our-direx"]);
 });
+
+test("an unsubscribe domain that can't work stops the app before it serves anything", () => {
+  vi.stubEnv("DIREX_UNSUBSCRIBE_BASE_URL", "http://unsubscribe.acme.test");
+  expect(() => createApp({ worker: () => undefined })).toThrow("DIREX_UNSUBSCRIBE_BASE_URL must be a public https:// origin with no path");
+  vi.stubEnv("DIREX_UNSUBSCRIBE_BASE_URL", "https://unsubscribe.acme.test");
+  expect(createApp({ worker: () => undefined }).app).toBeTruthy();
+});

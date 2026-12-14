@@ -22,6 +22,18 @@ export function isPublicHttps(url: string): boolean {
   return host.includes(".");
 }
 
+/**
+ * DIREX_UNSUBSCRIBE_BASE_URL: where unsubscribe links point instead of the app's own address, so a
+ * domain kept for nothing else carries them. A public HTTPS origin, with no path; unset is null, and
+ * anything else stops the boot rather than sending email with a link that can't work.
+ */
+export function unsubscribeBaseFrom(value: string | undefined): string | null {
+  if (!value) return null;
+  const u = URL.canParse(value) ? new URL(value) : null;
+  if (!u || !isPublicHttps(value) || u.pathname !== "/" || u.search || u.hash || u.username || u.password) throw new Error(`DIREX_UNSUBSCRIBE_BASE_URL must be a public https:// origin with no path, not ${value}`);
+  return u.origin;
+}
+
 /** Said by an email whose links carry a per-Person token, and by no other (ADR 0035 rule 013). */
 export const TRACKED_PER_RECIPIENT = "Links in this email are tracked per recipient to measure engagement.";
 

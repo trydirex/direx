@@ -95,7 +95,7 @@ A refresh token works only with the app that issued it, so Direx records which a
 Mailbox's grant and keeps refreshing it with that app. Setting `social_app.google` later changes the
 app new Mailboxes connect through, and leaves connected ones alone.
 
-A Mailbox connected before Direx recorded this (before migration `0165_credential_app`) still
+A Mailbox connected before Direx recorded this (before migration `0172_credential_app`) still
 refreshes with whichever app a new connect would use. For those, setting `social_app.google` makes
 each one that connected through the sign-in app need reconnecting once, unless its Workspace has its
 own app. Until it is reconnected, its scheduled email waits. Reconnecting it once records its app.

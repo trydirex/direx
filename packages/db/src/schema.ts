@@ -560,12 +560,17 @@ export const credentials = pgTable(
     // Columns, not meta: meta feeds the header check's settings hash.
     appOwner: text("app_owner"),
     appClientId: text("app_client_id"),
+    // What DNS last said about the domain a Mailbox sends from: whether SPF, DKIM and DMARC let
+    // receivers check its mail is genuine. Null until read; a lookup that fails keeps the last answer.
+    domainAuthenticated: boolean("domain_authenticated"),
+    domainCheckedAt: tz("domain_checked_at"),
   },
   (t) => [
     unique("credentials_workspace_id_id_key").on(t.workspaceId, t.id),
     check("credentials_app_check", sql`(${t.appOwner} is null) = (${t.appClientId} is null) and ${t.appOwner} in ('workspace', 'platform', 'deployment', 'sign_in')`),
     check("credentials_daily_limit_check", sql`${t.dailyLimit} between 1 and 500`),
     check("credentials_pause_check", sql`(${t.pausedAt} is null) = (${t.pauseReason} is null) and ${t.pauseReason} in ('bounces', 'provider_abuse', 'person')`),
+    check("credentials_domain_check", sql`(${t.domainAuthenticated} is null) = (${t.domainCheckedAt} is null)`),
     check("credentials_ramp_check", sql`(${t.rampLimit} is null) = (${t.rampCleanSince} is null) and (${t.rampLimit} is null or ${t.rampLimit} between 1 and 500)`),
     check("credentials_send_hours_check", sql`0 <= ${t.sendFrom} and ${t.sendFrom} < ${t.sendUntil} and ${t.sendUntil} <= 1440`),
     foreignKey({

@@ -705,7 +705,11 @@
       "sha256": "033ca8f124801e0e132e7166786852a78300b8b38b439dce30ed6e6bb5e7c9b6",
       "description": "Create outside_posts, the posts each Social account published outside Direx (ADR 0039), with forced RLS, a paired foreign key to social_accounts that cascades on disconnect, and the system.sweep_outside_posts retention sweep; add the posts read state columns to social_accounts"
     },
-    "0172_handover_pending_batch.sql": {
+    "0172_person_roles.sql": {
+      "sha256": "0fe4a174b3d8ccfe7f34868e046808af31d27742d16d3948f72f315bd02a59b9",
+      "description": "Create person_roles, a Person's role in the Workspace (customer for now) with the name and company its import gave; forced RLS, UPDATE only on name and company, DELETE kept so a role can be removed"
+    },
+    "0173_handover_pending_batch.sql": {
       "sha256": "a8deca9b8e4631c9ecf30badfae249e33838a7928263876037f42eabda37f8d6",
       "description": "Persist a handover's selected address IDs before verification so a deferred batch can resume."
     }

@@ -127,6 +127,13 @@ from a domain without them lands in spam more often. The card says what to fix f
 missing. An address at a shared provider such as gmail.com needs none of this from you. Direx reads
 DNS only when the card is shown, so the check costs nothing and sends nothing.
 
+A server can require this for cold mail: set `DIREX_REQUIRE_DOMAIN_AUTH=cold` (the default is
+`off`). Cold and marketing email from a Mailbox whose domain doesn't pass SPF, DKIM and a DMARC
+record of any policy is then held as "this Mailbox's domain doesn't pass SPF, DKIM and DMARC yet".
+Follow-ups and replies aren't held. Direx reads each Mailbox's domain again once a day, and at once
+when its card is shown, so after fixing DNS open the card and held email goes within a minute,
+through every check again. A failed lookup keeps the last answer.
+
 ## If a send is cut off
 
 If the connection drops while a message is going out, Direx can't tell whether it was delivered.

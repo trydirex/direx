@@ -4,6 +4,7 @@
 import { expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
 import { app } from "../../main";
+import { deploymentFromEnv } from "../models/index";
 import { TEST_SECRET, testIdentity } from "./test-auth";
 
 process.env.DIREX_AUTH_SECRET = TEST_SECRET;
@@ -84,6 +85,8 @@ const OUTSIDE = [
   "DELETE /api/door/v1/w/:workspaceId/mcp",
   // The door's own OpenAPI document: its readers' shapes, no Workspace data.
   "GET /api/door/v1/openapi.json",
+  // The built web app (DIREX_WEB_DIST, set in the image): static files and index.html, no Workspace data.
+  ...(process.env.DIREX_WEB_DIST ? ["GET /*"] : []),
 ];
 
 const a = await signIn();
@@ -439,6 +442,8 @@ const CASES: Record<string, { path: string; body?: unknown }> = {
   "POST /api/w/:workspaceId/campaigns/:id/people": { path: `/api/w/${w2}/campaigns/${anyItem}/people`, body: { csv: "email\nkim@example.com" } },
   "POST /api/w/:workspaceId/campaigns/:id/outcomes": { path: `/api/w/${w2}/campaigns/${anyItem}/outcomes`, body: { personId: anyItem, kind: "meeting", on: "2026-11-01" } },
   "POST /api/w/:workspaceId/campaigns/:id/outcomes/:markId/undo": { path: `/api/w/${w2}/campaigns/${anyItem}/outcomes/${anyItem}/undo` },
+  "POST /api/w/:workspaceId/customers/import": { path: `/api/w/${w2}/customers/import`, body: { csv: "email,opted_in\nkim@example.com,yes" } },
+  "GET /api/w/:workspaceId/customers": { path: `/api/w/${w2}/customers` },
   "DELETE /api/w/:workspaceId/campaigns/:id/people/:personId": { path: `/api/w/${w2}/campaigns/${anyItem}/people/${anyItem}` },
   "PUT /api/w/:workspaceId/campaigns/:id/steps/:key": { path: `/api/w/${w2}/campaigns/${anyItem}/steps/first`, body: { type: "manual", touchClass: "cold", mailboxCredentialId: null, audience: "everyone" } },
   "POST /api/w/:workspaceId/media": { path: `/api/w/${w2}/media?kind=source`, body: { not: "a video" } },
@@ -527,6 +532,11 @@ test("a member of W1 gets 404 on every W2 route; W2's Owner does not", async () 
     // A tracking domain W2 never added is its own 404 (ADR 0035).
     if (key.includes("/tracking/domains/:id")) continue;
     const reply = await send(key, b);
+    // Cloud offers no any-SMTP form, so W2's Owner gets the route's own refusal, past the Workspace check.
+    if (key === "POST /api/w/:workspaceId/mailboxes/:connection" && deploymentFromEnv() === "cloud") {
+      expect([reply.status, await reply.json()], key).toEqual([404, { error: "unknown_connection" }]);
+      continue;
+    }
     expect([401, 404], key).not.toContain(reply.status);
     if (key === "DELETE /api/w/:workspaceId/external-tokens/:tokenId") {
       expect([reply.status, await reply.json()]).toEqual([200, { ok: true }]);

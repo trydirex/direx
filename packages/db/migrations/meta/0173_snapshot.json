@@ -1,5 +1,5 @@
 {
-  "id": "3adf6c74-ec15-4891-a255-81f09a9ab4a8",
+  "id": "9979708b-9f3b-4303-bf65-6578114e60be",
   "prevId": "e4af1c9a-a6a1-439c-b4a6-05b3fa027fc9",
   "version": "7",
   "dialect": "postgresql",
@@ -1473,6 +1473,20 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "ramp_limit": {
+          "name": "ramp_limit",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 20
+        },
+        "ramp_clean_since": {
+          "name": "ramp_clean_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
         }
       },
       "indexes": {
@@ -1619,6 +1633,10 @@
         "credentials_pause_check": {
           "name": "credentials_pause_check",
           "value": "(\"credentials\".\"paused_at\" is null) = (\"credentials\".\"pause_reason\" is null) and \"credentials\".\"pause_reason\" in ('bounces', 'provider_abuse', 'person')"
+        },
+        "credentials_ramp_check": {
+          "name": "credentials_ramp_check",
+          "value": "(\"credentials\".\"ramp_limit\" is null) = (\"credentials\".\"ramp_clean_since\" is null) and (\"credentials\".\"ramp_limit\" is null or \"credentials\".\"ramp_limit\" between 1 and 500)"
         },
         "credentials_send_hours_check": {
           "name": "credentials_send_hours_check",
@@ -13691,12 +13709,6 @@
         "cursor": {
           "name": "cursor",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_address_ids": {
-          "name": "pending_address_ids",
-          "type": "uuid[]",
           "primaryKey": false,
           "notNull": false
         },

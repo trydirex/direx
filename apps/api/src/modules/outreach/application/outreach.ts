@@ -8,7 +8,8 @@ import { credentialLabel, credentialSettings } from "../../credentials";
 import type { Items, ItemView, Warning } from "../../items";
 import type { Actor, Ledger, SnapshotEntry } from "../../ledger";
 import { emailsOfGroup, findOrCreateByEmail, listPeople, normaliseKey, personIdWithEmail, type PersonRow } from "../../people";
-import { contactSummaries, countReplies, suppressionReasons, emailForToken, eligibilityOf, inWorkspace, insertToken, readSettings, saveEligibility, readSignal, saveSettings, subscribedAmong, suppress, suppressionDetails, undoReplySuppressions, type OutreachTx } from "../adapters/repo";
+import { contactSummaries, countReplies, suppressionReasons, tokenOf, eligibilityOf, inWorkspace, insertToken, readSettings, saveEligibility, readSignal, saveSettings, subscribedAmong, suppress, suppressionDetails, undoReplySuppressions, type OutreachTx } from "../adapters/repo";
+import { countSignal } from "../adapters/reputation";
 import { eligibilityWarnings, notEligible, type Basis, type Confidence, type EntityType } from "../domain/eligibility";
 import { isPublicHttps, optOutFooter } from "../domain/footer";
 import type { Models } from "../../models/index";
@@ -155,7 +156,7 @@ export function createOutreach(deps: OutreachDeps) {
       details: p.details,
     });
     if (made.created) {
-      await insertToken(tx, workspaceId, p.token.hash, p.token.email, p.token.at);
+      await insertToken(tx, workspaceId, p.token.hash, p.token.email, p.a.credentialId, p.token.at);
       if (p.links) await recordUses(tx, workspaceId, made.item.id, p.links, p.token.at);
     }
     return made;
@@ -165,7 +166,7 @@ export function createOutreach(deps: OutreachDeps) {
   async function reviseIn(tx: OutreachTx, workspaceId: string, itemId: string, p: Prepared, actor: Actor) {
     const r = await deps.items().reviseActionItemIn(tx, workspaceId, itemId, { spec: p.spec, actor, details: p.details });
     if (r.ok) {
-      await insertToken(tx, workspaceId, p.token.hash, p.token.email, p.token.at);
+      await insertToken(tx, workspaceId, p.token.hash, p.token.email, p.a.credentialId, p.token.at);
       if (p.links) await recordUses(tx, workspaceId, itemId, p.links, p.token.at);
     }
     return r;
@@ -304,9 +305,11 @@ export function createOutreach(deps: OutreachDeps) {
     /** The public link in a message. False for anything but a token this Workspace issued. */
     unsubscribe(workspaceId: string, token: string) {
       return inWorkspace(workspaceId, async (tx) => {
-        const email = await emailForToken(tx, hash(token));
-        if (!email) return false;
-        await suppress(tx, workspaceId, email, "unsubscribe", now());
+        const found = await tokenOf(tx, hash(token));
+        if (!found) return false;
+        const at = now();
+        // A second click, or an address already stopped for another reason, counts nothing more.
+        if ((await suppress(tx, workspaceId, found.email, "unsubscribe", at)) && found.credentialId) await countSignal(tx, found.credentialId, "unsubscribes", at);
         return true;
       });
     },
@@ -323,7 +326,7 @@ export function createOutreach(deps: OutreachDeps) {
     },
 
     tokenIsValid(workspaceId: string, token: string) {
-      return inWorkspace(workspaceId, async (tx) => (await emailForToken(tx, hash(token))) !== null);
+      return inWorkspace(workspaceId, async (tx) => (await tokenOf(tx, hash(token))) !== null);
     },
 
     /** Whether a mailbox provider can send from this credential. */

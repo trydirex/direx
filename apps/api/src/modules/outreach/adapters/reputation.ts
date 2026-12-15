@@ -3,6 +3,7 @@
 // transaction, the one that records the event, so an event recorded once is counted once.
 // Each count locks the Mailbox's credentials row before its count row, as a pause or ramp write
 // would, so two transactions on the same Mailbox take the two rows in one order and can't deadlock.
+import { actions } from "@direx/db/schema";
 import { reputationSignals } from "@direx/db/schema-outreach";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { OutreachTx } from "./repo";
@@ -40,4 +41,10 @@ export async function signalsSince(tx: OutreachTx, credentialId: string, fromDay
     .from(reputationSignals)
     .where(and(eq(reputationSignals.credentialId, credentialId), gte(reputationSignals.day, fromDay)));
   return row as Signals;
+}
+
+/** The Mailbox an Action's email went from, null for one with none. */
+export async function sendingMailbox(tx: OutreachTx, actionId: string): Promise<string | null> {
+  const [row] = await tx.select({ credentialId: actions.credentialId }).from(actions).where(eq(actions.id, actionId));
+  return row?.credentialId ?? null;
 }

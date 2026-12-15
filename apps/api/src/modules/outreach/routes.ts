@@ -291,7 +291,7 @@ const DomainReport = z
     domain: z.string(),
     consumer: z.boolean(),
     mx: z.enum(["pass", "missing", "unknown"]),
-    spf: z.enum(["pass", "missing", "no_provider_include", "unknown"]),
+    spf: z.enum(["pass", "missing", "no_provider_include", "no_senders", "unknown"]),
     dkim: z.enum(["pass", "not_found", "unknown"]),
     dmarc: z.enum(["none", "quarantine", "reject", "missing", "unknown"]),
     authenticated: z.boolean(),

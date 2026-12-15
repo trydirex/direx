@@ -29,14 +29,15 @@ export function requireDomainAuthFromEnv(env: Record<string, string | undefined>
 }
 
 /**
- * The floor's answer from a report, or null when it settles nothing. SPF must name the provider and a
- * DMARC record must exist. DKIM can only be looked for under selectors Direx guesses, so its result
- * shows on the card but holds nothing: a domain signing under its own selector would otherwise wait
- * for ever. A lookup that failed leaves the answer open, unless the other check fails.
+ * The floor's answer from a report, or null when it settles nothing. SPF must pass the provider, or
+ * some sender when the provider isn't known, and a DMARC record must exist. DKIM can only be looked
+ * for under selectors Direx guesses, so its result shows on the card but holds nothing: a domain
+ * signing under its own selector would otherwise wait for ever. A lookup that failed leaves the
+ * answer open, unless the other check fails.
  */
 export function definiteAuth(r: DomainReport): boolean | null {
   if (r.consumer) return true;
-  if (r.spf === "missing" || r.spf === "no_provider_include" || r.dmarc === "missing") return false;
+  if (r.spf === "missing" || r.spf === "no_provider_include" || r.spf === "no_senders" || r.dmarc === "missing") return false;
   return r.spf === "pass" && r.dmarc !== "unknown" ? true : null;
 }
 

@@ -145,8 +145,11 @@ DNS only when the card is shown, so the check costs nothing and sends nothing.
 A server can require this for cold mail: set `DIREX_REQUIRE_DOMAIN_AUTH=cold` (the default is
 `off`). Cold and marketing email from a Mailbox whose domain fails SPF, or has no DMARC record of
 any policy, is then held as "this Mailbox's domain doesn't pass SPF and DMARC yet". For a Gmail
-Mailbox, SPF must name Google, directly or through records it includes. For a Mailbox connected
-with a password, Direx doesn't know the provider, so any SPF record passes. The domain is the one
+Mailbox, SPF must pass Google, directly or through records it includes, and a `-include`, `~include`
+or `?include` that names Google earlier fails it. For a Mailbox connected with a password, Direx
+doesn't know the provider, so any SPF record that lets some server send passes, but not one such as
+`v=spf1 -all`. An include of a name with no SPF record, or more than ten includes and redirects, is
+an SPF error at receivers, and Direx reads it as a failed lookup. The domain is the one
 in the address the Mailbox sends from. DKIM isn't required for this: Direx can only look for a key
 under the selectors it knows, so the card may show no key for a domain that signs under its own.
 Follow-ups and replies aren't held. Direx reads each Mailbox's domain again once a day, and when its card checks DNS.

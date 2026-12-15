@@ -63,7 +63,7 @@ test("multiple DMARC records are discarded, but unrelated TXT records do not cou
 
 test("each record missing, or answered with an error, says which", async () => {
   expect(await report({})).toMatchObject({ spf: "missing", dkim: "not_found", dmarc: "missing" });
-  expect(await report({ ...GOOD, "acme.test": ["v=spf1 include:spf.protection.outlook.com -all"] })).toMatchObject({ spf: "no_provider_include" });
+  expect(await report({ ...GOOD, "acme.test": ["v=spf1 include:spf.protection.outlook.com -all"], "spf.protection.outlook.com": ["v=spf1 ip4:40.92.0.0/15 -all"] })).toMatchObject({ spf: "no_provider_include" });
   expect(await report({ ...GOOD, "acme.test": "ESERVFAIL", "_dmarc.acme.test": "ETIMEOUT", "google._domainkey.acme.test": "ETIMEOUT" })).toMatchObject({ spf: "unknown", dkim: "unknown", dmarc: "unknown" });
   expect(await report({ ...GOOD, "_dmarc.acme.test": ["v=DMARC1; rua=not-a-uri"] })).toMatchObject({ dmarc: "missing" });
   expect(await report({ ...GOOD, "google._domainkey.acme.test": ["v=DKIM1; p="] })).toMatchObject({ dkim: "not_found" });
@@ -164,13 +164,16 @@ test("a marked public suffix policy applies if its immediate child has no policy
   expect(r.dmarc).toBe("quarantine");
 });
 
-test("Microsoft selectors and a domain's own selector are read; an unknown provider needs only an SPF record", async () => {
+test("Microsoft selectors and a domain's own selector are read; an unknown provider needs an SPF record that lets some sender through", async () => {
   const microsoft = { "acme.test": ["v=spf1 include:spf.protection.outlook.com -all"], "_dmarc.acme.test": ["v=DMARC1; p=none"], "selector2._domainkey.acme.test": ["v=DKIM1; p=MIGf"] };
   expect(await report(microsoft, { provider: "microsoft" })).toMatchObject({ spf: "pass", dkim: "pass", dmarc: "none" });
   const own = { ...GOOD, "google._domainkey.acme.test": "ENOTFOUND", "s2024._domainkey.acme.test": ["p=MIGf"] };
   expect(await report(own)).toMatchObject({ dkim: "not_found" });
   expect(await report(own, { selectors: ["s2024"] })).toMatchObject({ dkim: "pass" });
-  expect(await report({ ...microsoft, "google._domainkey.acme.test": ["p=MIGf"] }, { provider: null })).toMatchObject({ spf: "pass", dkim: "pass" });
+  // With no provider to look for, the included record is read for a sender it passes.
+  const outlook = { "spf.protection.outlook.com": ["v=spf1 ip4:40.92.0.0/15 -all"] };
+  expect(await report({ ...microsoft, ...outlook, "google._domainkey.acme.test": ["p=MIGf"] }, { provider: null })).toMatchObject({ spf: "pass", dkim: "pass" });
+  expect(await report({ ...microsoft, "spf.protection.outlook.com": ["v=spf1 -all"] }, { provider: null })).toMatchObject({ spf: "no_senders" });
 });
 
 test("only SPF, DKIM and a DMARC record together authenticate a domain; a shared provider's domain always does", async () => {
@@ -182,7 +185,7 @@ test("only SPF, DKIM and a DMARC record together authenticate a domain; a shared
 
 test("the route reads the Mailbox's own domain, with its provider's selectors, for anyone in the Workspace", async () => {
   const { routes, signIn, createOrg, call, addMember } = testIdentity();
-  (routes as unknown as OpenAPIHono).route("/", outreachRoutes({ outreach: () => ({}) as never, domains: () => createMailboxDomains({ dns: dns(GOOD) }) }));
+  (routes as unknown as OpenAPIHono).route("/", outreachRoutes({ outreach: () => ({}) as never, domains: () => createMailboxDomains({ dns: dns({ ...GOOD, "_spf.google.com": ["v=spf1 ip4:35.190.247.0/24 ~all"] }) }) }));
   const cookie = await signIn();
   const W = (await createOrg(cookie)).workspace.id;
   const vault = createVault({ rootKey: rootKeyFromEnv({ DIREX_MASTER_KEY: "11".repeat(32) })!, now: () => new Date() });

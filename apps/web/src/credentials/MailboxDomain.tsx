@@ -13,6 +13,7 @@ export function domainProblems(r: Report): string[] {
   if (r.mx === "missing") out.push("It has no MX record, so it can't receive replies or bounces. Add the MX records your email provider gives you.");
   if (r.spf === "missing") out.push("It has no SPF record. Add the SPF record your email provider gives you.");
   if (r.spf === "no_provider_include") out.push("Its SPF record doesn't include this account's email provider. Add the provider's include to it.");
+  if (r.spf === "no_senders") out.push("Its SPF record doesn't allow any server to send for it. Add the SPF record your email provider gives you.");
   if (r.dkim === "not_found") out.push("No DKIM key was found. Turn on DKIM signing in your email provider's admin console.");
   if (r.dmarc === "missing") out.push("It has no DMARC record. Add one; p=none is enough to start.");
   if ([r.mx, r.spf, r.dkim, r.dmarc].includes("unknown")) out.push(CHECK_AGAIN);

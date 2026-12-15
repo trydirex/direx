@@ -3,7 +3,7 @@
 // the provider its connection says it uses, so SPF and DKIM are checked against that provider. Each
 // definite answer is kept, so a deployment that requires an authenticated domain for cold mail
 // (DIREX_REQUIRE_DOMAIN_AUTH=cold) holds that mail without a lookup at every check.
-import { resolveMx, resolveTxt } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import { credentialSettings } from "../../credentials";
 import type { Ledger } from "../../ledger";
 import { sharedMailDomain } from "../../people";
@@ -12,7 +12,9 @@ import { inWorkspace, type OutreachTx } from "../adapters/repo";
 import { domainReport, type DomainDns, type DomainReport, type MailProvider } from "../domain/domain-report";
 
 const PROVIDERS: Record<string, MailProvider> = { google: "google", microsoft: "microsoft" };
-const nodeDns: DomainDns = { mx: resolveMx, txt: resolveTxt };
+// Each query gives up after two tries of two seconds, so a domain whose DNS doesn't answer ends its read soon.
+const resolver = new Resolver({ timeout: 2000, tries: 2 });
+const nodeDns: DomainDns = { mx: (d) => resolver.resolveMx(d), txt: (n) => resolver.resolveTxt(n) };
 const DAY_MS = 86_400_000;
 /** Selectors many senders and mail hosts sign under, read beside the provider's own, so the card finds more keys. */
 const COMMON_SELECTORS = ["default", "dkim", "mail", "k1", "k2", "s1", "s2", "selector1", "selector2", "google"];
@@ -27,14 +29,15 @@ export function requireDomainAuthFromEnv(env: Record<string, string | undefined>
 }
 
 /**
- * The floor's answer from a report, or null when it settles nothing. SPF must name the provider and a
- * DMARC record must exist. DKIM can only be looked for under selectors Direx guesses, so its result
- * shows on the card but holds nothing: a domain signing under its own selector would otherwise wait
- * for ever. A lookup that failed leaves the answer open, unless the other check fails.
+ * The floor's answer from a report, or null when it settles nothing. SPF must pass the provider, or
+ * some sender when the provider isn't known, and a DMARC record must exist. DKIM can only be looked
+ * for under selectors Direx guesses, so its result shows on the card but holds nothing: a domain
+ * signing under its own selector would otherwise wait for ever. A lookup that failed leaves the
+ * answer open, unless the other check fails.
  */
 export function definiteAuth(r: DomainReport): boolean | null {
   if (r.consumer) return true;
-  if (r.spf === "missing" || r.spf === "no_provider_include" || r.dmarc === "missing") return false;
+  if (r.spf === "missing" || r.spf === "no_provider_include" || r.spf === "no_senders" || r.dmarc === "missing") return false;
   return r.spf === "pass" && r.dmarc !== "unknown" ? true : null;
 }
 

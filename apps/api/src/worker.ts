@@ -360,6 +360,8 @@ export async function compose(opts: WorkerOptions) {
       : undefined;
     const mailboxDomains = createMailboxDomains({ now });
     later(() => boss.work(MAILBOX_POLLS, async () => {
+      // Domain reads run beside the loop, so a slow DNS answer for one Mailbox holds up no other.
+      const domainReads: Promise<void>[] = [];
       for (const m of await connectedMailboxes(plugins.mailboxConnections())) {
         await finishCheck?.(m.workspaceId, m.credentialId);
         const provider = plugins.mailboxFor(m.connection);
@@ -372,10 +374,11 @@ export async function compose(opts: WorkerOptions) {
         // Unpausing frees what the pause held, within a minute.
         await ledger.resumeHeldBy(m.workspaceId, "workspace_paused", { system: "outreach" }, async (tx) => !(await sendingPaused(tx)));
         // Its domain is read again daily, and cold mail held for it goes once it passes, or once the requirement is off.
-        await mailboxDomains.refresh(m.workspaceId, m.credentialId, ledger, requireDomainAuth);
+        domainReads.push(mailboxDomains.refresh(m.workspaceId, m.credentialId, ledger, requireDomainAuth).catch((e: unknown) => console.error("outreach: domain refresh failed", m.credentialId, e)));
         // A cold email held at dispatch for a newsletter subscriber goes back to a person within a minute.
         await opts.outreach().askAgainForSubscribers(m.workspaceId);
       }
+      await Promise.all(domainReads);
     }));
   }
   let models: Models | undefined;

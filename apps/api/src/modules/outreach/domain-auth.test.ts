@@ -34,6 +34,7 @@ test("a failed lookup leaves the answer open unless another check already fails"
   expect(definiteAuth({ ...r, dkim: "not_found" })).toBe(true);
   expect(definiteAuth({ ...r, dkim: "unknown" })).toBe(true);
   expect(definiteAuth({ ...r, spf: "no_provider_include", dkim: "unknown" })).toBe(false);
+  expect(definiteAuth({ ...r, spf: "no_senders" })).toBe(false);
   expect(definiteAuth({ ...r, dmarc: "missing", spf: "unknown" })).toBe(false);
   expect(definiteAuth({ ...r, spf: "unknown" })).toBeNull();
   expect(definiteAuth({ ...r, dmarc: "unknown" })).toBeNull();
@@ -79,7 +80,9 @@ const dns: DomainDns = {
     return r === undefined ? fail("ENOTFOUND") : typeof r === "string" ? fail(r) : r.map((t) => [t]);
   },
 };
-const GOOD = { "acme.test": ["v=spf1 include:_spf.google.com ~all"], "_dmarc.acme.test": ["v=DMARC1; p=none"], "google._domainkey.acme.test": ["v=DKIM1; p=MIIB"] };
+// Google's own record, read when a Mailbox's provider isn't known, for the senders it lets through.
+const GOOGLE = { "_spf.google.com": ["v=spf1 ip4:35.190.247.0/24 ~all"] };
+const GOOD = { ...GOOGLE, "acme.test": ["v=spf1 include:_spf.google.com ~all"], "_dmarc.acme.test": ["v=DMARC1; p=none"], "google._domainkey.acme.test": ["v=DKIM1; p=MIIB"] };
 const domains = createMailboxDomains({ dns, now: () => clock.at });
 
 test("the provider's include counts through the domain's own includes and a redirect, within ten lookups", async () => {
@@ -89,9 +92,21 @@ test("the provider's include counts through the domain's own includes and a redi
   // A redirect beside an all mechanism is never reached, and a failing include doesn't authorize.
   expect(await via({ "acme.test": ["v=spf1 -all redirect=_spf.google.com"] })).toBe("no_provider_include");
   expect(await via({ "acme.test": ["v=spf1 -include:_spf.acme.test ~all"], "_spf.acme.test": ["v=spf1 include:_spf.google.com"] })).toBe("no_provider_include");
-  // An include that names nothing, or loops back, is passed over; one that can't be read leaves it open.
-  expect(await via({ "acme.test": ["v=spf1 include:gone.acme.test include:_spf.acme.test -all"], "_spf.acme.test": ["v=spf1 include:acme.test"] })).toBe("no_provider_include");
-  expect(await via({ "acme.test": ["v=spf1 include:_spf.acme.test -all"], "_spf.acme.test": "ESERVFAIL" })).toBe("unknown");
+  // A negative include that matches the provider fails it, whatever a later include says.
+  const relay = { "relay.acme.test": ["v=spf1 include:_spf.google.com -all"] };
+  for (const q of ["-", "~", "?"]) {
+    expect(await via({ ...relay, "acme.test": [`v=spf1 ${q}include:_spf.google.com include:relay.acme.test -all`] })).toBe("no_provider_include");
+    expect(await via({ ...relay, "acme.test": [`v=spf1 ${q}include:relay.acme.test include:_spf.google.com -all`] })).toBe("no_provider_include");
+  }
+  // One that doesn't match is passed over, as is an included record that fails or names nothing.
+  expect(await via({ ...relay, "acme.test": ["v=spf1 -include:_spf.acme.test include:relay.acme.test -all"], "_spf.acme.test": ["v=spf1 ip4:192.0.2.1 -all"] })).toBe("pass");
+  expect(await via({ ...relay, "acme.test": ["v=spf1 include:_spf.acme.test include:relay.acme.test -all"], "_spf.acme.test": ["v=spf1 -include:_spf.google.com -all"] })).toBe("pass");
+  // An include that names no SPF record, can't be read, or loops back stops evaluation, so nothing later passes.
+  expect(await via({ ...relay, "acme.test": ["v=spf1 include:gone.acme.test include:relay.acme.test -all"] })).toBe("unknown");
+  expect(await via({ ...relay, "acme.test": ["v=spf1 include:_spf.acme.test include:relay.acme.test -all"], "_spf.acme.test": "ESERVFAIL" })).toBe("unknown");
+  expect(await via({ ...relay, "acme.test": ["v=spf1 include:relay.acme.test -all"], "relay.acme.test": ["v=spf1 include:bad.acme.test include:_spf.google.com -all"], "bad.acme.test": "ESERVFAIL" })).toBe("unknown");
+  expect(await via({ ...relay, "acme.test": ["v=spf1 include:_spf.acme.test include:relay.acme.test -all"], "_spf.acme.test": ["v=spf1 include:acme.test"] })).toBe("unknown");
+  expect(await via({ "acme.test": ["v=spf1 redirect=gone.acme.test"] })).toBe("unknown");
   // Nothing after an all mechanism is reached, in the domain's record or one it includes.
   expect(await via({ "acme.test": ["v=spf1 -all include:_spf.google.com"] })).toBe("no_provider_include");
   expect(await via({ "acme.test": ["v=spf1 include:relay.acme.test -all"], "relay.acme.test": ["v=spf1 -all include:_spf.google.com"] })).toBe("no_provider_include");
@@ -99,6 +114,20 @@ test("the provider's include counts through the domain's own includes and a redi
   const chain = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`s${i}.acme.test`, [`v=spf1 include:${i === 10 ? "_spf.google.com" : `s${i + 1}.acme.test`}`]]));
   expect(await via({ ...chain, "acme.test": ["v=spf1 include:s2.acme.test -all"] })).toBe("pass");
   expect(await via({ ...chain, "acme.test": ["v=spf1 include:s1.acme.test -all"] })).toBe("unknown");
+  // A name followed again counts again, though DNS is read for it once.
+  const repeats = (n: number) => ({ ...relay, "acme.test": [`v=spf1 ${"include:deny.acme.test ".repeat(n)}include:relay.acme.test -all`], "deny.acme.test": ["v=spf1 -all"] });
+  expect(await via(repeats(8))).toBe("pass");
+  const seen = lookups;
+  expect(await via(repeats(9))).toBe("unknown");
+  // MX, the domain, deny.acme.test and relay.acme.test once each, DMARC, and Google's DKIM selector.
+  expect(lookups - seen).toBe(6);
+});
+
+test("with no provider known, SPF passes only a record that lets some sender through", async () => {
+  const via = async (spf: string[], more: Record<string, string[] | string> = {}) => ((zone = { ...GOOD, ...more, "acme.test": spf }), (await domainReport("acme.test", dns, { consumer: false, provider: null })).spf);
+  for (const r of ["v=spf1 -all", "v=spf1 ~all", "v=spf1 +all", "v=spf1 -ip4:192.0.2.1 -all", "v=spf1 include:deny.acme.test -all"]) expect(await via([r], { "deny.acme.test": ["v=spf1 -all"] })).toBe("no_senders");
+  for (const r of ["v=spf1 ip4:192.0.2.1 -all", "v=spf1 mx -all", "v=spf1 a:mail.acme.test ~all", "v=spf1 include:relay.acme.test -all", "v=spf1 redirect=relay.acme.test"]) expect(await via([r], { "relay.acme.test": ["v=spf1 +ip6:2001:db8::1 -all"] })).toBe("pass");
+  expect(await via(["v=spf1 include:gone.acme.test ip4:192.0.2.1 -all"])).toBe("unknown");
 });
 
 const { routes, signIn, createOrg, call } = testIdentity();
@@ -206,7 +235,7 @@ test("a shared provider's domain passes on the provider's records", async () => 
 
 test("the domain is the one the Mailbox sends from, not the one it signs in with", async () => {
   // acme.test has no SPF or DMARC; send.test has both.
-  zone = { "send.test": GOOD["acme.test"], "_dmarc.send.test": GOOD["_dmarc.acme.test"] };
+  zone = { ...GOOGLE, "send.test": GOOD["acme.test"], "_dmarc.send.test": GOOD["_dmarc.acme.test"] };
   const login = (fromAddress: string, username: string) => mailbox(`${crypto.randomUUID().slice(0, 8)}@acme.test`, { username, fromAddress });
   const sends = await login("sam@send.test", "sam");
   expect((await post(`/outreach/mailboxes/${sends}/domain`, undefined, "GET")).body).toMatchObject({ domain: "send.test", spf: "pass" });

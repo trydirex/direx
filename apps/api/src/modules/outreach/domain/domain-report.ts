@@ -16,8 +16,11 @@ export type DomainReport = {
   /** A shared mail provider's domain, such as gmail.com: its SPF, DKIM and DMARC are the provider's. */
   consumer: boolean;
   mx: "pass" | "missing" | "unknown";
-  /** `no_provider_include`: an SPF record that doesn't name the Mailbox's provider, directly or through records it includes. */
-  spf: "pass" | "missing" | "no_provider_include" | "unknown";
+  /**
+   * `no_provider_include`: an SPF record that doesn't pass the Mailbox's provider, directly or through
+   * records it includes. `no_senders`: with no provider known, a record that passes no sender, such as `v=spf1 -all`.
+   */
+  spf: "pass" | "missing" | "no_provider_include" | "no_senders" | "unknown";
   dkim: "pass" | "not_found" | "unknown";
   dmarc: "none" | "quarantine" | "reject" | "missing" | "unknown";
 };
@@ -51,44 +54,61 @@ function spfRecord(r: Lookup<string[][]>): { record: string } | { status: "missi
 }
 
 /**
- * Whether `record` passes mail from `target`'s senders: through a passing include of it, or of a
- * record that includes it in turn, or a redirect to either. Terms after an all mechanism are never
- * reached, and every include or redirect followed counts toward the limit, the provider's own too.
- * Null when a lookup failed, or the lookups ran out, before it was found; a name seen before isn't
- * read again.
+ * What a record says of the senders asked about: `pass` when the first term that matches them passes,
+ * `other` when it fails, softfails or is neutral, `none` when no term reached matches them, and
+ * `error` when evaluation stops as a receiver's would, so nothing later can pass instead.
  */
-async function spfAuthorizes(record: string, target: string, dns: DomainDns, budget: { left: number }, seen: Set<string>): Promise<boolean | null> {
-  const terms = record.toLowerCase().trim().split(/\s+/).slice(1);
-  const all = terms.findIndex((t) => /^[+?~-]?all$/.test(t));
-  // A redirect counts only in a record with no all mechanism, and only once every mechanism missed.
-  const names = [
-    ...(all < 0 ? terms : terms.slice(0, all)).flatMap((t) => /^\+?include:(.+)$/.exec(t)?.[1] ?? []),
-    ...(all < 0 ? terms.flatMap((t) => /^redirect=(.+)$/.exec(t)?.[1] ?? []) : []),
-  ].map((n) => n.replace(/\.$/, ""));
-  let open = false;
-  for (const name of names) {
-    if (seen.has(name)) continue;
-    if (budget.left-- <= 0) return null;
-    if (name === target) return true;
-    seen.add(name);
-    const next = spfRecord(await lookup(() => dns.txt(name)));
-    if (!("record" in next)) {
-      open ||= next.status === "unknown";
+type SpfResult = "pass" | "other" | "none" | "error";
+type SpfWalk = { left: number; answers: Map<string, Promise<Lookup<string[][]>>> };
+/** A mechanism that can match a sender. An all mechanism matches anyone, so it never counts as naming one. */
+const SENDER_MECHANISM = /^(a|mx|ptr|ip4|ip6|exists)([:/]|$)/;
+
+/** One name's SPF result, read from DNS once per evaluation, however many times it's followed. */
+async function spfFollow(name: string, target: string | null, dns: DomainDns, walk: SpfWalk): Promise<SpfResult> {
+  // Every include or redirect counts toward the limit, a repeated one and the provider's own too.
+  if (walk.left-- <= 0) return "error";
+  if (name === target) return "pass";
+  const answer = walk.answers.get(name) ?? lookup(() => dns.txt(name));
+  walk.answers.set(name, answer);
+  const next = spfRecord(await answer);
+  // A name with no SPF record, or one that can't be read, stops evaluation at receivers.
+  return "record" in next ? spfResult(next.record, target, dns, walk) : "error";
+}
+
+/**
+ * Evaluates `record` for `target`'s senders, as a receiver would, term by term in order: a provider's
+ * include, or a record that includes it in turn, or a redirect to either. Mechanisms Direx can't test
+ * a provider's senders against are passed over. With no target, the senders asked about are any the
+ * record names: any address mechanism passes, as does an include of a record that names some.
+ */
+async function spfResult(record: string, target: string | null, dns: DomainDns, walk: SpfWalk): Promise<SpfResult> {
+  let redirect: string | undefined;
+  for (const term of record.toLowerCase().trim().split(/\s+/).slice(1)) {
+    const [, qualifier = "", mechanism = ""] = /^([+?~-]?)(.*)$/.exec(term) ?? [];
+    const passes = qualifier === "" || qualifier === "+";
+    // Terms after an all mechanism are never reached, and a redirect beside one never counts.
+    if (/^all$/.test(mechanism)) return "none";
+    const include = /^include:(.+)$/.exec(mechanism)?.[1];
+    if (include) {
+      const found = await spfFollow(include.replace(/\.$/, ""), target, dns, walk);
+      if (found === "error") return "error";
+      // An include matches when the record it names passes; the include's own qualifier is the result.
+      if (found === "pass") return passes ? "pass" : "other";
       continue;
     }
-    const found = await spfAuthorizes(next.record, target, dns, budget, seen);
-    if (found) return true;
-    open ||= found === null;
+    if (target === null && SENDER_MECHANISM.test(mechanism)) return passes ? "pass" : "other";
+    redirect ??= /^redirect=(.+)$/.exec(term)?.[1];
   }
-  return open ? null : false;
+  // A redirect counts only once every mechanism missed, and its record's result is this one's.
+  return redirect ? spfFollow(redirect.replace(/\.$/, ""), target, dns, walk) : "none";
 }
 
 async function spfOf(domain: string, dns: DomainDns, provider: MailProvider | null): Promise<DomainReport["spf"]> {
   const own = spfRecord(await lookup(() => dns.txt(domain)));
   if (!("record" in own)) return own.status;
-  if (!provider) return "pass";
-  const found = await spfAuthorizes(own.record, SPF_INCLUDE[provider], dns, { left: SPF_LOOKUPS }, new Set([domain]));
-  return found ? "pass" : found === null ? "unknown" : "no_provider_include";
+  const found = await spfResult(own.record, provider && SPF_INCLUDE[provider], dns, { left: SPF_LOOKUPS, answers: new Map() });
+  if (found === "error") return "unknown";
+  return found === "pass" ? "pass" : provider ? "no_provider_include" : "no_senders";
 }
 
 function dmarcPolicy(value: string | undefined) {

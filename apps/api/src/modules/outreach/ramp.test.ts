@@ -2,7 +2,7 @@
 // A new Mailbox's ramp: it plans 20 emails a day below its daily limit, grows a step after clean days
 // with an email sent, starts its clean days again after a bounce, and halves on a bounce pause, an
 // abuse refusal or a sending-limit refusal. A Mailbox connected before the ramp has none, and a person
-// may start one still at the floor higher.
+// may start one still at the floor higher, before its first email.
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { afterAll, expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
@@ -152,7 +152,7 @@ test("a sending limit committed during the sweep preserves the reduced ramp and 
   expect(await inWorkspace(W, (tx) => rampOf(tx, id))).toMatchObject({ ramp: 20, cleanSince: warnedAt });
 });
 
-test("a person may start a new Mailbox at the established ramp, only while it is at the floor and not paused", async () => {
+test("a person may start a new Mailbox at the established ramp, only at the floor, not paused and before its first email", async () => {
   const id = await mailbox();
   const old = await mailbox(true);
   const read = async (credentialId: string, who = cookie) => {
@@ -185,4 +185,12 @@ test("a person may start a new Mailbox at the established ramp, only while it is
   expect((await establish(old)).status).toBe(409);
   expect(await ramp(old)).toBeNull();
   expect((await establish(crypto.randomUUID())).status).toBe(404);
+
+  // Warnings that halve it back to the floor don't let it start higher again: they come from its emails.
+  await sentMail(id, new Date());
+  for (const now of [new Date(), new Date()]) await inWorkspace(W, (tx) => slowOnSendingLimit({ now: () => now })(tx, { capability: SEND, credentialId: id }, "sending_limit"));
+  expect(await ramp(id)).toBe(20);
+  expect((await read(id)).body.mayEstablish).toBe(false);
+  expect((await establish(id)).status).toBe(409);
+  expect(await ramp(id)).toBe(20);
 });

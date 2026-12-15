@@ -308,7 +308,7 @@ const MailboxRamp = z
   .object({
     ramp: z.number().int().nullable().openapi({ description: "The most it plans a day below its daily limit while new; null when it has no ramp" }),
     dailyLimit: z.number().int(),
-    mayEstablish: z.boolean().openapi({ description: "Still at the floor and not paused, so a person may say it is established" }),
+    mayEstablish: z.boolean().openapi({ description: "Still at the floor, not paused and before its first email, so a person may say it is established" }),
   })
   .openapi("MailboxRamp");
 const rampRoute = createRoute({
@@ -376,7 +376,7 @@ export function outreachRoutes(deps: { outreach: () => Outreach; outsideTouches?
       const r = await pauses().ramp(workspaceId, credentialId);
       return r ? c.json(r, 200) : c.json({ error: "not_found" }, 404);
     });
-    // Only a Mailbox still at the floor can start higher, as with a Social account.
+    // Only a Mailbox still at the floor, before its first email, can start higher, as with a Social account.
     app.openapi(establishedRoute, async (c) => {
       const { workspaceId, credentialId } = c.req.valid("param");
       const r = await pauses().establish(workspaceId, credentialId);

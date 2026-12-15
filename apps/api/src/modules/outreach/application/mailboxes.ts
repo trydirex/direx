@@ -85,11 +85,11 @@ export function createMailboxPauses(deps: { ledger: () => Pick<Ledger, "resumeMa
       return { ok: true };
     },
 
-    /** A Mailbox's ramp and daily limit; it may be called established only while at the floor and not paused. */
+    /** A Mailbox's ramp and daily limit; it may be called established only at the floor, not paused, before its first email. */
     ramp: (workspaceId: string, credentialId: string) =>
       inWorkspace(workspaceId, async (tx) => {
         const r = await rampLine(tx, credentialId);
-        return r && { ramp: r.ramp, dailyLimit: r.dailyLimit, mayEstablish: r.ramp === RAMP_FLOOR && !r.paused };
+        return r && { ramp: r.ramp, dailyLimit: r.dailyLimit, mayEstablish: r.ramp === RAMP_FLOOR && !r.paused && r.neverSent };
       }),
 
     /** A person saying a new Mailbox is older and already sending: its ramp starts above the floor. */

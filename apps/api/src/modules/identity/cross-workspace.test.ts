@@ -210,6 +210,7 @@ const CASES: Record<string, { path: string; body?: unknown }> = {
   "GET /api/w/:workspaceId/outreach/mailboxes/:credentialId/domain": { path: `/api/w/${w2}/outreach/mailboxes/${anyItem}/domain` },
   "GET /api/w/:workspaceId/outreach/mailboxes/:credentialId/ramp": { path: `/api/w/${w2}/outreach/mailboxes/${credentialId}/ramp` },
   "POST /api/w/:workspaceId/outreach/mailboxes/:credentialId/established": { path: `/api/w/${w2}/outreach/mailboxes/${credentialId}/established` },
+  "GET /api/w/:workspaceId/outreach/mailboxes/:credentialId/health": { path: `/api/w/${w2}/outreach/mailboxes/${credentialId}/health` },
   "GET /api/w/:workspaceId/credentials": { path: `/api/w/${w2}/credentials` },
   "POST /api/w/:workspaceId/credentials": {
     path: `/api/w/${w2}/credentials`,

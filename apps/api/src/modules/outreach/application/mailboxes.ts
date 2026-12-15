@@ -6,12 +6,14 @@
 import type { Ledger } from "../../ledger";
 import { MAILBOX_PROBE, PLACEMENT_EFFECTS } from "../../plugins";
 import { clearPause, establishRamp, halveRampOf, latestSends, lockRamp, pauseOf, pausedMailboxes, rampLine, rampOf, setPause, setRamp } from "../adapters/pauses";
-import { countSignal } from "../adapters/reputation";
+import { countSignal, dayOf, signalsSince, type Signals } from "../adapters/reputation";
 import { inWorkspace, type OutreachTx } from "../adapters/repo";
 import { RAMP_FLOOR, sweepRamp } from "../domain/ramp";
 import { PAUSE_WINDOW, shouldPause } from "../domain/sending";
 
 export const MAILBOX_PAUSED = "mailbox_paused";
+/** The days a Mailbox's health line adds up. */
+export const HEALTH_DAYS = 7;
 
 /** Whether sends from this Mailbox are paused. */
 export const mailboxPaused = async (tx: OutreachTx, credentialId: string | null): Promise<boolean> => Boolean(credentialId && (await pauseOf(tx, credentialId))?.pausedAt);
@@ -86,6 +88,10 @@ export function createMailboxPauses(deps: { ledger: () => Pick<Ledger, "resumeMa
   const now = deps.now ?? (() => new Date());
   return {
     paused: (workspaceId: string) => inWorkspace(workspaceId, pausedMailboxes),
+
+    /** What the Mailbox's mail met over the last `days` UTC days, today included; null when there is no such Mailbox. */
+    health: (workspaceId: string, credentialId: string, days = HEALTH_DAYS): Promise<Signals | null> =>
+      inWorkspace(workspaceId, async (tx) => ((await pauseOf(tx, credentialId)) ? signalsSince(tx, credentialId, dayOf(new Date(now().getTime() - (days - 1) * 86_400_000))) : null)),
 
     /** Anyone who edits may pause; resuming lets mail go again, so it takes someone who approves. */
     async set(workspaceId: string, credentialId: string, paused: boolean, who: { userId: string; mayResume: boolean }): Promise<{ ok: true } | { ok: false; reason: "not_found" | "forbidden" }> {

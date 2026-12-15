@@ -555,8 +555,8 @@ export const credentials = pgTable(
     // Mailbox, every one connected before the ramp, which sends up to its daily limit.
     rampLimit: integer("ramp_limit").default(20),
     rampCleanSince: tz("ramp_clean_since").defaultNow(),
-    // What DNS last said about the domain a Mailbox sends from: whether SPF, DKIM and DMARC let
-    // receivers check its mail is genuine. Null until read; a lookup that fails keeps the last answer.
+    // What DNS last said about the domain a Mailbox sends from: whether its SPF names the Mailbox's
+    // provider and it has a DMARC record. Null until read; a lookup that fails keeps the last answer.
     domainAuthenticated: boolean("domain_authenticated"),
     domainCheckedAt: tz("domain_checked_at"),
   },

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// DIREX_REQUIRE_DOMAIN_AUTH=cold: cold mail waits for its Mailbox's domain to pass SPF, DKIM and
-// DMARC. The answer is kept from the last definite read, read again daily by the minute job, and a
-// domain that passes frees what was held through every check again.
+// DIREX_REQUIRE_DOMAIN_AUTH=cold: cold mail waits for its Mailbox's domain to pass SPF and DMARC.
+// The answer is kept from the last definite read, read again daily by the minute job, and a domain
+// that passes, or the requirement turned off, frees what was held through every check again.
 import { createGmailPlugin } from "@direx/extensions";
 import { startFakeGmail } from "@direx/extensions/gmail/fake";
 import { OpenAPIHono } from "@hono/zod-openapi";
@@ -13,7 +13,7 @@ import { loadPlugins } from "../plugins/index";
 import { touchCheck } from "../schedule/index";
 import { appClient } from "../../../../../test/db";
 import { definiteAuth } from "./application/domain-report";
-import type { DomainDns, DomainReport } from "./domain/domain-report";
+import { domainReport, type DomainDns, type DomainReport } from "./domain/domain-report";
 import { passMailboxCheck, TEST_SECRET, testIdentity, testLedger } from "./fixtures/support";
 import { createMailboxDomains, createOutreach, outreachFloors, outreachRoutes, requireDomainAuthFromEnv } from "./index";
 
@@ -24,16 +24,21 @@ test("the setting is off unless set to cold, and anything else stops the boot", 
   expect(requireDomainAuthFromEnv({ DIREX_REQUIRE_DOMAIN_AUTH: "off" })).toBe(false);
   expect(requireDomainAuthFromEnv({ DIREX_REQUIRE_DOMAIN_AUTH: "cold" })).toBe(true);
   expect(() => requireDomainAuthFromEnv({ DIREX_REQUIRE_DOMAIN_AUTH: "all" })).toThrow("DIREX_REQUIRE_DOMAIN_AUTH must be off or cold, not all");
+  expect(() => requireDomainAuthFromEnv({ DIREX_REQUIRE_DOMAIN_AUTH: "" })).toThrow("DIREX_REQUIRE_DOMAIN_AUTH must be off or cold");
 });
 
 test("a failed lookup leaves the answer open unless another check already fails", () => {
   const r: DomainReport = { domain: "acme.test", consumer: false, mx: "unknown", spf: "pass", dkim: "pass", dmarc: "none" };
   expect(definiteAuth(r)).toBe(true);
-  expect(definiteAuth({ ...r, dkim: "not_found" })).toBe(false);
+  // A DKIM key may sit under a selector Direx doesn't know, so not finding one holds nothing.
+  expect(definiteAuth({ ...r, dkim: "not_found" })).toBe(true);
+  expect(definiteAuth({ ...r, dkim: "unknown" })).toBe(true);
+  expect(definiteAuth({ ...r, spf: "no_provider_include", dkim: "unknown" })).toBe(false);
   expect(definiteAuth({ ...r, dmarc: "missing", spf: "unknown" })).toBe(false);
   expect(definiteAuth({ ...r, spf: "unknown" })).toBeNull();
+  expect(definiteAuth({ ...r, dmarc: "unknown" })).toBeNull();
   expect(definiteAuth({ ...r, consumer: true, spf: "unknown" })).toBe(true);
-  expect(reasonLabel("domain_unauthenticated")).toBe("this Mailbox's domain doesn't pass SPF, DKIM and DMARC yet");
+  expect(reasonLabel("domain_unauthenticated")).toBe("this Mailbox's domain doesn't pass SPF and DMARC yet");
 });
 
 const SEND = "com.trydirex.gmail/email.send";
@@ -45,10 +50,12 @@ const plugins = loadPlugins({
   confinement: "none",
   log: () => {},
 });
+// Read at every check, so a test can turn the requirement off as a restart would.
+const floor = { requireDomainAuth: true };
 const { clock, ledger } = await testLedger({
   effects: plugins.effects,
   resolvers: { credential: credentialLabel },
-  checks: [workspaceLive(), outreachFloors(async () => true, () => clock.at, undefined, { requireDomainAuth: true }), approverMayApprove(), touchCheck({ effects: plugins.effects, now: () => clock.at }), credentialReady],
+  checks: [workspaceLive(), outreachFloors(async () => true, () => clock.at, undefined, floor), approverMayApprove(), touchCheck({ effects: plugins.effects, now: () => clock.at }), credentialReady],
   now: () => clock.at,
 });
 const items = createItems({ ledger, now: () => clock.at });
@@ -75,6 +82,22 @@ const dns: DomainDns = {
 const GOOD = { "acme.test": ["v=spf1 include:_spf.google.com ~all"], "_dmarc.acme.test": ["v=DMARC1; p=none"], "google._domainkey.acme.test": ["v=DKIM1; p=MIIB"] };
 const domains = createMailboxDomains({ dns, now: () => clock.at });
 
+test("the provider's include counts through the domain's own includes and a redirect, within ten lookups", async () => {
+  const via = async (records: Record<string, string[] | string>) => ((zone = { ...GOOD, ...records }), (await domainReport("acme.test", dns, { consumer: false, provider: "google" })).spf);
+  expect(await via({ "acme.test": ["v=spf1 include:_spf.acme.test -all"], "_spf.acme.test": ["v=spf1 include:_spf.google.com ~all"] })).toBe("pass");
+  expect(await via({ "acme.test": ["v=spf1 redirect=_spf.google.com."] })).toBe("pass");
+  // A redirect beside an all mechanism is never reached, and a failing include doesn't authorize.
+  expect(await via({ "acme.test": ["v=spf1 -all redirect=_spf.google.com"] })).toBe("no_provider_include");
+  expect(await via({ "acme.test": ["v=spf1 -include:_spf.acme.test ~all"], "_spf.acme.test": ["v=spf1 include:_spf.google.com"] })).toBe("no_provider_include");
+  // An include that names nothing, or loops back, is passed over; one that can't be read leaves it open.
+  expect(await via({ "acme.test": ["v=spf1 include:gone.acme.test include:_spf.acme.test -all"], "_spf.acme.test": ["v=spf1 include:acme.test"] })).toBe("no_provider_include");
+  expect(await via({ "acme.test": ["v=spf1 include:_spf.acme.test -all"], "_spf.acme.test": "ESERVFAIL" })).toBe("unknown");
+  // Ten records followed in a chain is the limit; the eleventh is never read.
+  const chain = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`s${i}.acme.test`, [`v=spf1 include:${i === 10 ? "_spf.google.com" : `s${i + 1}.acme.test`}`]]));
+  expect(await via({ ...chain, "acme.test": ["v=spf1 include:s1.acme.test -all"] })).toBe("pass");
+  expect(await via({ ...chain, "acme.test": ["v=spf1 include:s0.acme.test -all"] })).toBe("unknown");
+});
+
 const { routes, signIn, createOrg, call } = testIdentity();
 const routed = routes as unknown as OpenAPIHono;
 routed.route("/", itemRoutes({ items: () => items }));
@@ -99,8 +122,10 @@ const owner = (await q("select user_id from workspace_members"))[0].user_id as s
 const vault = createVault({ rootKey: rootKeyFromEnv({ DIREX_MASTER_KEY: "11".repeat(32) })!, now: () => clock.at });
 await post("/outreach/identity", { senderName: "Sam at Acme", postalAddress: "1 Main St, Springfield" }, "PUT");
 
-async function mailbox(key = `${crypto.randomUUID().slice(0, 8)}@acme.test`) {
-  const r = await vault.create({ workspaceId: W, actorUserId: owner, scope: "workspace", kind: "api_key", key, name: "Mailbox", meta: {}, value: { key: "x" } });
+async function mailbox(key = `${crypto.randomUUID().slice(0, 8)}@acme.test`, meta?: Record<string, string>) {
+  const r = meta
+    ? await vault.create({ workspaceId: W, actorUserId: owner, scope: "workspace", kind: "basic", connection: "imap_smtp", key, name: "Mailbox", meta, value: { password: "x" } })
+    : await vault.create({ workspaceId: W, actorUserId: owner, scope: "workspace", kind: "api_key", key, name: "Mailbox", meta: {}, value: { key: "x" } });
   if (!r.ok) throw new Error(r.reason);
   await passMailboxCheck(W, r.credential.id);
   return r.credential.id;
@@ -123,8 +148,8 @@ test("cold mail waits until the domain passes, and goes once the minute job sees
   await ledger.run(W, actionId);
   expect(await stateOf(actionId)).toMatchObject({ state: "held", holdReason: "domain_unauthenticated" });
 
-  // Read once: no DKIM key, so it still waits, and the next minute doesn't look again.
-  zone = { ...GOOD, "google._domainkey.acme.test": "ENOTFOUND" };
+  // Read once: no DMARC record, so it still waits, and the next minute doesn't look again.
+  zone = { ...GOOD, "_dmarc.acme.test": "ENOTFOUND" };
   await domains.refresh(W, from, ledger);
   expect(await answer(from)).toMatchObject({ a: false });
   const seen = lookups;
@@ -174,4 +199,68 @@ test("a shared provider's domain passes on the provider's records", async () => 
   const actionId = await coldEmail(from);
   await ledger.run(W, actionId);
   expect(await stateOf(actionId)).toMatchObject({ state: "sent" });
+});
+
+test("the domain is the one the Mailbox sends from, not the one it signs in with", async () => {
+  // acme.test has no SPF or DMARC; send.test has both.
+  zone = { "send.test": GOOD["acme.test"], "_dmarc.send.test": GOOD["_dmarc.acme.test"] };
+  const login = (fromAddress: string, username: string) => mailbox(`${crypto.randomUUID().slice(0, 8)}@acme.test`, { username, fromAddress });
+  const sends = await login("sam@send.test", "sam");
+  expect((await post(`/outreach/mailboxes/${sends}/domain`, undefined, "GET")).body).toMatchObject({ domain: "send.test", spf: "pass" });
+  expect(await answer(sends)).toMatchObject({ a: true });
+  const borrows = await login("sam@acme.test", "sam@send.test");
+  expect((await post(`/outreach/mailboxes/${borrows}/domain`, undefined, "GET")).body).toMatchObject({ domain: "acme.test", spf: "missing" });
+  expect(await answer(borrows)).toMatchObject({ a: false });
+});
+
+test("an answer read from older records doesn't replace one read since", async () => {
+  const from = await mailbox();
+  let release!: () => void;
+  let reading!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const read = new Promise<void>((r) => (reading = r));
+  const stale = createMailboxDomains({ dns: { mx: dns.mx, txt: async (name) => (reading(), await gate, name === "_dmarc.acme.test" ? fail("ENOTFOUND") : dns.txt(name)) }, now: () => clock.at });
+  zone = GOOD;
+  const started = clock.at;
+  const slow = stale.report(W, from);
+  // The slow read has started on the old records before the clock moves and the fix is read.
+  await read;
+  clock.at = new Date(started.getTime() + 60_000);
+  try {
+    await domains.report(W, from);
+    release();
+    await slow;
+    expect(await answer(from)).toEqual({ a: true, at: clock.at });
+  } finally {
+    clock.at = started;
+  }
+});
+
+test("with the requirement turned off, what it held goes without a lookup, through every check", async () => {
+  const from = await mailbox();
+  zone = { ...GOOD, "_dmarc.acme.test": "ENOTFOUND" };
+  const actionId = await coldEmail(from);
+  await ledger.run(W, actionId);
+  expect(await stateOf(actionId)).toMatchObject({ state: "held", holdReason: "domain_unauthenticated" });
+  floor.requireDomainAuth = false;
+  try {
+    const seen = lookups;
+    await domains.refresh(W, from, ledger, false);
+    expect(lookups).toBe(seen);
+    await ledger.run(W, actionId);
+    expect(await stateOf(actionId)).toMatchObject({ state: "sent" });
+  } finally {
+    floor.requireDomainAuth = true;
+  }
+});
+
+test("a Google domain that includes Google through its own record, and signs under its own selector, passes", async () => {
+  const from = await mailbox();
+  await q("update credentials set connection = 'google' where id = $1", [from]);
+  zone = { "acme.test": ["v=spf1 include:_spf.acme.test -all"], "_spf.acme.test": ["v=spf1 include:_spf.google.com ~all"], "_dmarc.acme.test": GOOD["_dmarc.acme.test"], "s2024._domainkey.acme.test": ["v=DKIM1; p=MIIB"] };
+  expect((await post(`/outreach/mailboxes/${from}/domain`, undefined, "GET")).body).toMatchObject({ spf: "pass", dkim: "not_found" });
+  expect(await answer(from)).toMatchObject({ a: true });
+  // A key under a selector many hosts use is found for the card.
+  zone = { ...zone, "default._domainkey.acme.test": ["v=DKIM1; p=MIIB"] };
+  expect((await post(`/outreach/mailboxes/${from}/domain`, undefined, "GET")).body).toMatchObject({ dkim: "pass", authenticated: true });
 });

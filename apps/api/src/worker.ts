@@ -368,8 +368,8 @@ export async function compose(opts: WorkerOptions) {
         await ledger.resumeHeldBy(m.workspaceId, "replies_not_read", { system: "outreach" }, async (_tx, held) => held.credentialId === m.credentialId);
         // Unpausing frees what the pause held, within a minute.
         await ledger.resumeHeldBy(m.workspaceId, "workspace_paused", { system: "outreach" }, async (tx) => !(await sendingPaused(tx)));
-        // Its domain is read again daily, and cold mail held for it goes once it passes.
-        if (requireDomainAuth) await mailboxDomains.refresh(m.workspaceId, m.credentialId, ledger);
+        // Its domain is read again daily, and cold mail held for it goes once it passes, or once the requirement is off.
+        await mailboxDomains.refresh(m.workspaceId, m.credentialId, ledger, requireDomainAuth);
         // A cold email held at dispatch for a newsletter subscriber goes back to a person within a minute.
         await opts.outreach().askAgainForSubscribers(m.workspaceId);
       }

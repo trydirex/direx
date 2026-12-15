@@ -41,7 +41,7 @@ async function optedOutBefore(tx: OutreachTx, hasher: SuppressionHasher | undefi
 
 /**
  * `hasher` reads the opt-outs a purged Workspace of the same Organization left as hashes (ADR 0030 Q6).
- * `requireDomainAuth` holds cold and marketing mail until its Mailbox's domain passes SPF, DKIM and DMARC.
+ * `requireDomainAuth` holds cold and marketing mail until its Mailbox's domain passes SPF and DMARC.
  */
 export const outreachFloors = (repliesRead: RepliesRead, now: () => Date = () => new Date(), hasher?: SuppressionHasher, opts: { requireDomainAuth?: boolean } = {}): Check => async (tx, action) => {
   if (await sendingPaused(tx)) return { kind: "hold", reason: "workspace_paused" };

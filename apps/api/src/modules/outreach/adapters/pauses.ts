@@ -2,7 +2,7 @@
 // Every SQL statement of a Mailbox's pause and ramp, which live in credential columns beside its pace,
 // and of its last domain answer beside them.
 import { actions, credentials } from "@direx/db/schema";
-import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { RAMP_FLOOR, type RampState } from "../domain/ramp";
 import type { OutreachTx } from "./repo";
 
@@ -46,8 +46,12 @@ export async function domainAuthOf(tx: OutreachTx, credentialId: string): Promis
   return row ?? { authenticated: null, checkedAt: null };
 }
 
+/** Keeps an answer read at `at` unless one read later is already stored. */
 export async function setDomainAuth(tx: OutreachTx, credentialId: string, authenticated: boolean, at: Date): Promise<void> {
-  await tx.update(credentials).set({ domainAuthenticated: authenticated, domainCheckedAt: at }).where(live(credentialId));
+  await tx
+    .update(credentials)
+    .set({ domainAuthenticated: authenticated, domainCheckedAt: at })
+    .where(and(live(credentialId), or(isNull(credentials.domainCheckedAt), lte(credentials.domainCheckedAt, at))));
 }
 
 /** Every paused Mailbox in the Workspace. */

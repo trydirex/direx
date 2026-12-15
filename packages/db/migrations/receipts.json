@@ -722,8 +722,8 @@
       "description": "A Mailbox's last domain answer: domain_authenticated and domain_checked_at on credentials, both empty until DNS is first read"
     },
     "0176_reputation_signals.sql": {
-      "sha256": "f6ed8a082b2a93514eb5284047fd7ab1264ab59dbbf38e1b4ad80b71b16fa9c0",
-      "description": "reputation_signals (Direx Cloud C-4): one row of counts per Mailbox per UTC day under forced RLS, swept after 13 months by system.sweep_reputation_signals; and unsubscribe_tokens.credential_id, the Mailbox a token's email went from, empty on older tokens"
+      "sha256": "1b5679426b2a7ca1ad1aa8c8224864e71d9220cc2d30f50a579eaa1c098ad373",
+      "description": "reputation_signals (Direx Cloud C-4): one row of counts per Mailbox per UTC day under forced RLS, swept after 13 months by system.sweep_reputation_signals, which a day index keeps cheap; and unsubscribe_tokens.credential_id, the Mailbox a token's email went from, empty on older tokens"
     }
   }
 }

@@ -355,5 +355,7 @@ export const reputationSignals = pgTable(
     primaryKey({ columns: [t.workspaceId, t.credentialId, t.day] }),
     foreignKey({ name: "reputation_signals_workspace_fk", columns: [t.workspaceId], foreignColumns: [workspaces.workspaceId] }),
     foreignKey({ name: "reputation_signals_credential_fk", columns: [t.workspaceId, t.credentialId], foreignColumns: [credentials.workspaceId, credentials.id] }),
+    // The retention sweep finds old days across every Workspace.
+    index("reputation_signals_day_idx").on(t.day),
   ],
 );

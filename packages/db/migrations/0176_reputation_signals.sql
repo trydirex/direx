@@ -17,6 +17,8 @@ CREATE TABLE "reputation_signals" (
 ALTER TABLE "unsubscribe_tokens" ADD COLUMN "credential_id" uuid;--> statement-breakpoint
 ALTER TABLE "reputation_signals" ADD CONSTRAINT "reputation_signals_workspace_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("workspace_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reputation_signals" ADD CONSTRAINT "reputation_signals_credential_fk" FOREIGN KEY ("workspace_id","credential_id") REFERENCES "public"."credentials"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+-- The retention sweep finds old days across every Workspace.
+CREATE INDEX "reputation_signals_day_idx" ON "reputation_signals" USING btree ("day");--> statement-breakpoint
 -- Forced RLS, same workspace policy as every Workspace table.
 ALTER TABLE reputation_signals ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint

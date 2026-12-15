@@ -5,9 +5,9 @@
 // and halves on any of those warnings, a person's pause aside.
 import type { Ledger } from "../../ledger";
 import { MAILBOX_PROBE, PLACEMENT_EFFECTS } from "../../plugins";
-import { clearPause, halveRampOf, latestSends, lockRamp, pauseOf, pausedMailboxes, rampOf, setPause, setRamp } from "../adapters/pauses";
+import { clearPause, establishRamp, halveRampOf, latestSends, lockRamp, pauseOf, pausedMailboxes, rampLine, rampOf, setPause, setRamp } from "../adapters/pauses";
 import { inWorkspace, type OutreachTx } from "../adapters/repo";
-import { sweepRamp } from "../domain/ramp";
+import { RAMP_FLOOR, sweepRamp } from "../domain/ramp";
 import { PAUSE_WINDOW, shouldPause } from "../domain/sending";
 
 export const MAILBOX_PAUSED = "mailbox_paused";
@@ -83,6 +83,21 @@ export function createMailboxPauses(deps: { ledger: () => Pick<Ledger, "resumeMa
       if (!found) return { ok: false, reason: "not_found" };
       if (!paused) await deps.ledger().resumeMailboxPaused(workspaceId, credentialId, { userId: who.userId });
       return { ok: true };
+    },
+
+    /** A Mailbox's ramp and daily limit; it may be called established only at the floor, not paused, before its first email. */
+    ramp: (workspaceId: string, credentialId: string) =>
+      inWorkspace(workspaceId, async (tx) => {
+        const r = await rampLine(tx, credentialId);
+        return r && { ramp: r.ramp, dailyLimit: r.dailyLimit, mayEstablish: r.ramp === RAMP_FLOOR && !r.paused && r.neverSent };
+      }),
+
+    /** A person saying a new Mailbox is older and already sending: its ramp starts above the floor. */
+    async establish(workspaceId: string, credentialId: string): Promise<{ ok: true } | { ok: false; reason: "not_found" | "not_at_floor" }> {
+      return inWorkspace(workspaceId, async (tx) => {
+        if (!(await rampLine(tx, credentialId))) return { ok: false, reason: "not_found" } as const;
+        return (await establishRamp(tx, credentialId, now())) ? ({ ok: true } as const) : ({ ok: false, reason: "not_at_floor" } as const);
+      });
     },
   };
 }

@@ -2,7 +2,7 @@
 // Every SQL statement of a Mailbox's pause and ramp, which live in credential columns beside its pace.
 import { actions, credentials } from "@direx/db/schema";
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
-import { RAMP_FLOOR, type RampState } from "../domain/ramp";
+import { RAMP_ESTABLISHED, RAMP_FLOOR, type RampState } from "../domain/ramp";
 import type { OutreachTx } from "./repo";
 
 export type PauseReason = "bounces" | "provider_abuse" | "person";
@@ -84,4 +84,24 @@ export async function rampOf(tx: OutreachTx, credentialId: string): Promise<Ramp
 /** Sets a Mailbox's ramp and starts its clean days again. */
 export async function setRamp(tx: OutreachTx, credentialId: string, ramp: number, at: Date): Promise<void> {
   await tx.update(credentials).set({ rampLimit: ramp, rampCleanSince: at }).where(and(live(credentialId), isNotNull(credentials.rampLimit)));
+}
+
+// Whether the Mailbox has ever dispatched an email. Every warning that halves a ramp comes from one, so
+// a ramp back at the floor after warnings can't be started higher again.
+const neverSent = sql<boolean>`not exists (select 1 from actions a where a.credential_id = "credentials"."id" and a.capability like '%/email.send' and a.first_dispatched_at is not null)`;
+
+/** A Mailbox's ramp beside its daily limit, or undefined when there is no such Mailbox. A null ramp is none. */
+export async function rampLine(tx: OutreachTx, credentialId: string): Promise<{ ramp: number | null; dailyLimit: number; paused: boolean; neverSent: boolean } | undefined> {
+  const [row] = await tx.select({ ramp: credentials.rampLimit, dailyLimit: credentials.dailyLimit, pausedAt: credentials.pausedAt, neverSent }).from(credentials).where(live(credentialId));
+  return row && { ramp: row.ramp, dailyLimit: row.dailyLimit, paused: !!row.pausedAt, neverSent: row.neverSent };
+}
+
+/** Starts a Mailbox still at the floor, not paused and before its first email, at the established ramp. Whether it did. */
+export async function establishRamp(tx: OutreachTx, credentialId: string, at: Date): Promise<boolean> {
+  const rows = await tx
+    .update(credentials)
+    .set({ rampLimit: RAMP_ESTABLISHED, rampCleanSince: at })
+    .where(and(live(credentialId), eq(credentials.rampLimit, RAMP_FLOOR), isNull(credentials.pausedAt), neverSent))
+    .returning({ id: credentials.id });
+  return rows.length > 0;
 }

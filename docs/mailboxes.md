@@ -95,11 +95,12 @@ mail it sent.
   don't count again. Anyone who edits can also pause a Mailbox by hand.
 - If Direx can't read a Mailbox's replies, it holds that Mailbox's cold email until it can again.
 
-Each Mailbox's card shows its last seven days: how many emails it sent, the share that bounced
-for good, and the share whose recipient asked to stop, by unsubscribing or by reply. Mail providers
-send a mailbox no spam reports, so asking to stop is the nearest sign that mail isn't wanted. A
-rise in either is the time to look at who the Mailbox writes to. Direx keeps these counts, and
-never an address, for 13 months.
+Each Mailbox's card shows its last seven days: how many emails it sent, how many bounced for good,
+and how many recipients asked to stop, by unsubscribing or by reply. A bounce or a stop counts on
+the day it arrives, so it can be about an email sent the week before. Mail providers send a mailbox
+no spam reports, so asking to stop is the nearest sign that mail isn't wanted. A rise in either is
+the time to look at who the Mailbox writes to. Direx keeps these counts, and never an address, for
+13 months.
 
 Only an Owner can undo an opt-out, and only one that was read from a reply. They sign in again and
 give a reason. Direx keeps the reason with the original words, and a later "stop" opts the Person

@@ -3,7 +3,7 @@
 // such a package, and with nothing installed each one refuses or does nothing.
 
 /** Raised on any change to a type here, so a package built against another shape can refuse to start. */
-export const EXTENSIONS_VERSION = 3;
+export const EXTENSIONS_VERSION = 4;
 
 /**
  * The deployment's root key, which wraps every Workspace's data key. Supplied, it replaces
@@ -29,6 +29,19 @@ export type OAuthApps = {
 
 /** What a deployment without an OAuth apps package gets: none, so the server's own apps are used. */
 export const noOAuthApps: OAuthApps = { apps: async () => [] };
+
+/**
+ * Limits a deployment's operator puts on an Organization's sending, on top of every Mailbox's own.
+ * Read by the ledger's checks at claim and again at dispatch, inside the transaction that holds the
+ * Action's row, so it should answer from memory. Null, or a null ceiling, adds no limit; it can only
+ * ever hold mail back, never let anything through that a check would stop.
+ */
+export type SendingPolicy = {
+  limits(ctx: { orgId: string; workspaceId: string }): Promise<{ orgDailyCeiling: number | null; standingRulesAllowed: boolean } | null>;
+};
+
+/** What a deployment without a sending policy package gets: no extra limit. */
+export const noSendingPolicy: SendingPolicy = { limits: async () => null };
 
 export class NotAvailable extends Error {
   readonly reason = "not_available";

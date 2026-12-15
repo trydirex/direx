@@ -11,3 +11,4 @@ export { mailboxPace, setMailboxPace, setTimeZone, timeZoneOf } from "./applicat
 export { DEFAULT_PACE, localTime, mailboxDay, nextDay, plan as planSends, type MailboxPace } from "./domain/mailbox";
 export { direxTouchNear, recordOutsideTouch, type NewOutsideTouch, type OutsideTouchRow } from "./application/outside";
 export { touchOf, type Touch } from "./application/touch";
+export { rulesAllowed, sendingLimits, type SendingLimits } from "./application/policy";

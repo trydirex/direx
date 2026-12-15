@@ -27,8 +27,8 @@ import { accountHealthCheck, pauseOnAccountLimit, postAppearance, postLimitCheck
 import { companyReviews, createCompanyReader, createHandovers, createRuns, createVerifier, NAMES_OUTPUT_KEY, namesEnded, namesSink, prospectingDefinitions, prospectKinds, TERMS_OUTPUT_KEY, termsSink, verifyThrough, workCompanyReads, workCompanyVerifies, workHandovers, type StartNames, type VerifyAddress, type VerifyQuery } from "./modules/prospecting/index";
 import { deploymentFromEnv, modelSignInKind, modelsFromEnv, routesFor, sandboxStatus, signInNeeds, workHoldWatch, type Models } from "./modules/models/index";
 import { confinedSpawn, docsProviders, EMAIL_RECEIVED, installGate, listenForInstalls, listInstalled, loadPlugins, MAIL_SENT, mailboxRepliesRead, newsletterLists, webhookVerifier, type Plugins } from "./modules/plugins/index";
-import { mailboxDayCheck, timeZoneOf, touchCheck } from "./modules/schedule/index";
-import { noDiscovery, type Discovery } from "./modules/extensions/index";
+import { mailboxDayCheck, rulesAllowed, sendingLimits, timeZoneOf, touchCheck } from "./modules/schedule/index";
+import { noDiscovery, noSendingPolicy, type Discovery, type SendingPolicy } from "./modules/extensions/index";
 import type { NextSteps } from "./modules/next-steps/index";
 import { createCoreReads, type StartSources } from "./modules/core-reads/index";
 import { askAgent, askKinds, askStartJob, askStartKinds, createAsk, workAskStarts } from "./modules/ask/index";
@@ -123,7 +123,7 @@ export type FeaturePorts = { exports: () => Pick<Exports, "work">; socialSweep: 
 /** Every feature port by name, so a caller that types its way past one still fails at composition. */
 const FEATURE_PORTS: Record<keyof FeaturePorts, true> = { exports: true, socialSweep: true, outreach: true, posts: true, campaigns: true, seoBriefs: true, competitorsWeekly: true, media: true, planMeasures: true, clipStepDone: true, nextSteps: true, askStarts: true, startSources: true };
 /** The feature ports, plus what a test replaces: plugins, keys, the vault and mailer. Discovery is an extension and defaults to the one that refuses. */
-export type WorkerOptions = FeaturePorts & { effects?: Record<string, EffectCapability>; vault?: Vault; signingKeys?: SigningKeys; mailer?: Mailer; discovery?: Discovery; pluginSources?: ReturnType<typeof firstPartyPlugins>; role?: Role };
+export type WorkerOptions = FeaturePorts & { effects?: Record<string, EffectCapability>; vault?: Vault; signingKeys?: SigningKeys; mailer?: Mailer; discovery?: Discovery; sendingPolicy?: SendingPolicy; pluginSources?: ReturnType<typeof firstPartyPlugins>; role?: Role };
 
 /** Builds every module the worker side runs. Nothing here connects, works a queue or schedules. */
 export async function compose(opts: WorkerOptions) {
@@ -193,12 +193,14 @@ export async function compose(opts: WorkerOptions) {
   const repliesRead = plugins ? mailboxRepliesRead(plugins, { now, withinMs: REPLIES_READ_WITHIN_MS }) : async () => true;
   // Safety results ship with the code, so they are read once; a new release reads them again.
   const agentGate = agentWrittenGate(deploymentFromEnv());
+  // An operator's package may limit an Organization's sending; with none, nothing changes.
+  const limits = sendingLimits(opts.sendingPolicy ?? noSendingPolicy);
   const ledger = createLedger({
     boss,
     signingKeys,
     effects,
     now,
-    checks: [workspaceLive(), outreachFloors(repliesRead, now, opts.vault && suppressionHasher(opts.vault)), campaignCheck(), ...(plugins ? [postLimitCheck({ plugins: () => plugins, networks: socialNetworks, now })] : []), accountHealthCheck({ now }), ruleStillCovers({ port: campaignRulePort, now, mayGrant: mayGrantRules, gateOpen: () => agentGate.offered }), approverMayApprove(actionPermission), placementGranted(deploymentFromEnv), placementSendCheck(now), docWriteCurrent, probeRecipient, touchCheck({ effects, now }), mailboxDayCheck({ now }), credentialReady],
+    checks: [workspaceLive(), outreachFloors(repliesRead, now, opts.vault && suppressionHasher(opts.vault)), campaignCheck(), ...(plugins ? [postLimitCheck({ plugins: () => plugins, networks: socialNetworks, now })] : []), accountHealthCheck({ now }), ruleStillCovers({ port: campaignRulePort, now, mayGrant: mayGrantRules, gateOpen: () => agentGate.offered, rulesAllowed: rulesAllowed(limits) }), approverMayApprove(actionPermission), placementGranted(deploymentFromEnv), placementSendCheck(now), docWriteCurrent, probeRecipient, touchCheck({ effects, now }), mailboxDayCheck({ now }), credentialReady],
     resolvers: { credential: credentialLabel, fact: factVersion, template: templateVersion, step_output: stepOutputVersion, capability: async (_tx, id) => plugins?.capabilityVersion(id) ?? null, wording: probeWordingVersion, placement_grant: placementGrantVersion, placement_content_test: contentTestVersion, doc_write_grant: docWriteGrantVersion },
     onRuleStale: suspendOnStale({ now }),
     onProviderLimit: suspendOnProviderLimit({ now }),

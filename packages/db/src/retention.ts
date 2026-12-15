@@ -127,7 +127,7 @@ export const RETENTION: Readonly<Record<string, Retention>> = {
     sweep: "system.sweep_outside_posts",
     appDeletes: true,
   },
-  // What each Mailbox's mail met per day, as counts (Direx Cloud C-4 §4.3), swept by migration 0176.
+  // What each Mailbox's mail met per day, as counts (Direx Cloud C-4 §4.3), swept by migration 0177.
   // Kept 13 months, as model_calls are.
   "public.reputation_signals": {
     class: "operational",

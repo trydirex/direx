@@ -52,23 +52,25 @@ function spfRecord(r: Lookup<string[][]>): { record: string } | { status: "missi
 
 /**
  * Whether `record` passes mail from `target`'s senders: through a passing include of it, or of a
- * record that includes it in turn, or a redirect to either. Null when a lookup failed, or the
- * lookups ran out, before it was found; a name seen before isn't read again.
+ * record that includes it in turn, or a redirect to either. Terms after an all mechanism are never
+ * reached, and every include or redirect followed counts toward the limit, the provider's own too.
+ * Null when a lookup failed, or the lookups ran out, before it was found; a name seen before isn't
+ * read again.
  */
 async function spfAuthorizes(record: string, target: string, dns: DomainDns, budget: { left: number }, seen: Set<string>): Promise<boolean | null> {
   const terms = record.toLowerCase().trim().split(/\s+/).slice(1);
+  const all = terms.findIndex((t) => /^[+?~-]?all$/.test(t));
   // A redirect counts only in a record with no all mechanism, and only once every mechanism missed.
-  const hasAll = terms.some((t) => /^[+?~-]?all$/.test(t));
   const names = [
-    ...terms.flatMap((t) => /^\+?include:(.+)$/.exec(t)?.[1] ?? []),
-    ...(hasAll ? [] : terms.flatMap((t) => /^redirect=(.+)$/.exec(t)?.[1] ?? [])),
+    ...(all < 0 ? terms : terms.slice(0, all)).flatMap((t) => /^\+?include:(.+)$/.exec(t)?.[1] ?? []),
+    ...(all < 0 ? terms.flatMap((t) => /^redirect=(.+)$/.exec(t)?.[1] ?? []) : []),
   ].map((n) => n.replace(/\.$/, ""));
   let open = false;
   for (const name of names) {
-    if (name === target) return true;
     if (seen.has(name)) continue;
-    seen.add(name);
     if (budget.left-- <= 0) return null;
+    if (name === target) return true;
+    seen.add(name);
     const next = spfRecord(await lookup(() => dns.txt(name)));
     if (!("record" in next)) {
       open ||= next.status === "unknown";

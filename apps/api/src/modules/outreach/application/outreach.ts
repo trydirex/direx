@@ -9,7 +9,7 @@ import type { Items, ItemView, Warning } from "../../items";
 import type { Actor, Ledger, SnapshotEntry } from "../../ledger";
 import { emailsOfGroup, findOrCreateByEmail, listPeople, normaliseKey, personIdWithEmail, type PersonRow } from "../../people";
 import { contactSummaries, countReplies, suppressionReasons, tokenOf, eligibilityOf, inWorkspace, insertToken, readSettings, saveEligibility, readSignal, saveSettings, subscribedAmong, suppress, suppressionDetails, undoReplySuppressions, type OutreachTx } from "../adapters/repo";
-import { countSignal } from "../adapters/reputation";
+import { countSignal, lockMailbox } from "../adapters/reputation";
 import { eligibilityWarnings, notEligible, type Basis, type Confidence, type EntityType } from "../domain/eligibility";
 import { isPublicHttps, optOutFooter } from "../domain/footer";
 import type { Models } from "../../models/index";
@@ -308,6 +308,7 @@ export function createOutreach(deps: OutreachDeps) {
         const found = await tokenOf(tx, hash(token));
         if (!found) return false;
         const at = now();
+        if (found.credentialId) await lockMailbox(tx, found.credentialId);
         // A second click, or an address already stopped for another reason, counts nothing more.
         if ((await suppress(tx, workspaceId, found.email, "unsubscribe", at)) && found.credentialId) await countSignal(tx, found.credentialId, "unsubscribes", at);
         return true;

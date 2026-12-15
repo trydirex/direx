@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A Mailbox's last seven days on its card: counts of what was sent and what came back, the
-// provider's worst word, and nothing before anything was sent or when the read failed.
+// provider's worst word, and nothing for an empty week or when the read failed.
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -26,7 +26,10 @@ test("the line gives counts, not shares of the week's sends, and the provider's 
   expect(healthLine({ ...H, sent: 1, hardBounces: 2, unsubscribes: 0, optOutReplies: 0 })).toBe("Last 7 days: 1 sent, 2 bounced, 0 asked to stop.");
   expect(healthLine({ ...H, providerLimits: 2 })).toBe("Last 7 days: 212 sent, 3 bounced, 2 asked to stop, 2 over the provider's limit.");
   expect(healthLine({ ...H, providerLimits: 2, providerAbuse: 1 })).toBe("Last 7 days: 212 sent, 3 bounced, 2 asked to stop, 1 refused by the provider as spam.");
-  expect(healthLine({ ...H, sent: 0 })).toBeNull();
+  // A week with no sends still shows what came back, such as bounces of older emails to a paused Mailbox.
+  expect(healthLine({ ...H, sent: 0, unsubscribes: 0, optOutReplies: 0 })).toBe("Last 7 days: 0 sent, 3 bounced, 0 asked to stop.");
+  expect(healthLine({ ...H, sent: 0, hardBounces: 0, unsubscribes: 0, optOutReplies: 0, providerAbuse: 1 })).toBe("Last 7 days: 0 sent, 0 bounced, 0 asked to stop, 1 refused by the provider as spam.");
+  expect(healthLine({ ...H, sent: 0, hardBounces: 0, unsubscribes: 0, optOutReplies: 0, pauses: 1 })).toBeNull();
 });
 
 test("the card reads its own Mailbox's counts, and shows nothing when the read fails", async () => {

@@ -5,7 +5,7 @@ import { createGmailPlugin } from "@direx/extensions";
 import { startFakeGmail } from "@direx/extensions/gmail/fake";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { afterAll, expect, test } from "vitest";
-import { appClient } from "../../../../../test/db";
+import { appClient, ownerClient } from "../../../../../test/db";
 import { createBoss } from "../../jobs/boss";
 import { createVault, credentialLabel, credentialReady, rootKeyFromEnv } from "../credentials/index";
 import { approverMayApprove, workspaceLive } from "../identity/index";
@@ -1046,4 +1046,61 @@ test("an opt-out counts against the Mailbox that sent the email it answers, and 
   await inWorkspace(W, (tx) => replies.intake(tx, notice));
   await inWorkspace(W, (tx) => replies.intake(tx, notice));
   expect(await counts()).toEqual({ bounces: before.bounces + 1, optouts: before.optouts + 1 });
+});
+
+test("an opt-out settled days later counts on the day the reply arrived", async () => {
+  const optOutsOn = async (day: string) => (await q("select coalesce(sum(optout_replies), 0)::int as n from reputation_signals where credential_id = $1 and day = $2", [credentialId, day]))[0].n as number;
+  const reply = (to: string, text: string) => ({ workspaceId: W, credentialId, eventId: crypto.randomUUID(), data: { headers: { from: to, date: clock.at.toISOString(), to: "me@acme.test", subject: "Re: Hello", inReplyTo: "", references: "" }, text } });
+  const byModel = await addPerson();
+  const byPerson = await addPerson();
+  const arrived = clock.at.toISOString().slice(0, 10);
+  await inWorkspace(W, (tx) => replies.intake(tx, reply(byModel.to, "Honestly this isn't for us, kindly leave us off your list going forward.")));
+  await inWorkspace(W, (tx) => replies.intake(tx, reply(byPerson.to, "Enough of this, whoever you are")));
+  const [modelSignal] = await signals(byModel.to);
+  const [personSignal] = await signals(byPerson.to);
+  const before = await optOutsOn(arrived);
+  clock.at = new Date(clock.at.getTime() + 3 * 24 * 60 * 60 * 1000);
+  await replies.decide(W, personSignal.id);
+  modelSays = { answer: "opt_out", quote: "kindly leave us off your list" };
+  await replies.decide(W, modelSignal.id);
+  modelSays = "refuse";
+  expect((await choose(await reviewOf(personSignal.id), "opted_out")).status).toBe(200);
+  expect((await signals(byModel.to))[0]).toMatchObject({ status: "opted_out", decided_by: "model" });
+  expect((await signals(byPerson.to))[0]).toMatchObject({ status: "opted_out", decided_by: "person" });
+  expect(await optOutsOn(arrived)).toBe(before + 2);
+  expect(await optOutsOn(clock.at.toISOString().slice(0, 10))).toBe(0);
+});
+
+test("a bounce notice and an opt-out lock the Mailbox before any address, so neither deadlocks with an unsubscribe", async () => {
+  const blocker = await ownerClient();
+  const other = await ownerClient();
+  try {
+    const sent = await addPerson();
+    await ledger.run(W, await approved(sent.personId));
+    const stopping = await addPerson();
+    const events = [
+      { email: sent.to, e: { workspaceId: W, credentialId, eventId: crypto.randomUUID(), data: { headers: { from: "mailer-daemon@example.com", date: clock.at.toISOString(), to: "", subject: "Delivery failure", inReplyTo: "", references: "" }, text: "failed", dsn: { recipients: [{ email: sent.to, status: "5.1.1" }] } } } },
+      { email: stopping.to, e: { workspaceId: W, credentialId, eventId: crypto.randomUUID(), data: { headers: { from: stopping.to, date: clock.at.toISOString(), to: "me@acme.test", subject: "Re: Hello", inReplyTo: "", references: "" }, text: "Please remove me" } } },
+    ];
+    for (const { email, e } of events) {
+      // Another transaction holds the Mailbox, as an unsubscribe does before it writes its suppression.
+      await blocker.query("begin");
+      await blocker.query("select 1 from credentials where id = $1 for no key update", [credentialId]);
+      const pid = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const read = inWorkspace(W, (tx) => replies.intake(tx, e));
+      await expect.poll(async () => (await blocker.query("select count(*)::int as n from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid])).rows[0].n).toBe(1);
+      // While it waits on the Mailbox, it holds no address.
+      await other.query("begin");
+      await other.query("set local lock_timeout = '2s'");
+      await other.query("insert into suppressions (workspace_id, email, reason, created_at) values ($1, $2, 'manual', now()) on conflict do nothing", [W, email]);
+      await other.query("rollback");
+      await blocker.query("commit");
+      await read;
+    }
+    expect(await suppressed(sent.to)).toBe("hard_bounce");
+    expect(await suppressed(stopping.to)).toBe("reply");
+  } finally {
+    await blocker.end();
+    await other.end();
+  }
 });

@@ -167,6 +167,34 @@ test("add, write, approve: one message goes out with the footer and the one-clic
   expect(await unsubscribes()).toBe(clicked + 1);
 });
 
+test("an unsubscribe locks the Mailbox before the address, the order a bounce notice takes, so they can't deadlock", async () => {
+  const { personId, to } = await addPerson();
+  const before = fake.sent.length;
+  const actionId = await approve((await write(personId, "Lock order")).body.itemId);
+  await ledger.run(W, actionId);
+  const path = new URL(header(before, "List-Unsubscribe")!.slice(1, -1)).pathname;
+  const blocker = await ownerClient();
+  const other = await ownerClient();
+  try {
+    // A bounce notice holds the Mailbox.
+    await blocker.query("begin");
+    await blocker.query("select 1 from credentials where id = $1 for no key update", [credentialId]);
+    const pid = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+    const clicked = routed.request(path, { method: "POST" });
+    await expect.poll(async () => (await blocker.query("select count(*)::int as n from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid])).rows[0].n).toBe(1);
+    // The waiting unsubscribe holds no address, so the notice can still stop it.
+    await other.query("begin");
+    await other.query("set local lock_timeout = '2s'");
+    await other.query("insert into suppressions (workspace_id, email, reason, created_at) values ($1, $2, 'manual', now()) on conflict do nothing", [W, to]);
+    await other.query("rollback");
+    await blocker.query("commit");
+    expect((await clicked).status).toBe(200);
+  } finally {
+    await blocker.end();
+    await other.end();
+  }
+});
+
 type Row = { id: string; name: string | null; company: string | null; campaign: unknown; lastEmailAt: string | null; replied: boolean };
 const rowOf = async (personId: string) => (await post<{ people: Row[] }>("/outreach", undefined, "GET")).body.people.find((p) => p.id === personId)!;
 

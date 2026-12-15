@@ -10,7 +10,7 @@ import { failureOf } from "../../plugins/index";
 import { isOwnProbe, sendJobInTx, sentByCorrelation, sentTo, type Ledger } from "../../ledger";
 import { emailsOfGroup, normaliseKey, personIdWithEmail } from "../../people";
 import { inWorkspace, insertSignal, lockSignal, overdueReadBacks, readSignal, settleSignal, suppress, type NewSignal, type OutreachTx, type Signal } from "../adapters/repo";
-import { countSignal, sendingMailbox } from "../adapters/reputation";
+import { countSignal, lockMailbox, sendingMailbox } from "../adapters/reputation";
 import { isHardBounce, isPermanentFailure, statusOf } from "../domain/dsn";
 import { readOptOut } from "../domain/optout";
 import { autoSubject, autoSubmitted, settleByRules } from "../domain/reply-rules";
@@ -50,13 +50,15 @@ export const messageIds = (...headers: string[]) => headers.flatMap((h) => h.mat
 /**
  * A reply settled as an opt-out, once: it stops every address of the Person, and counts against the
  * Mailbox that sent the email it answers, which can be another than the one it came to. A reply
- * matching no send counts against the Mailbox it came to.
+ * matching no send counts against the Mailbox it came to. The suppressions date from the decision at
+ * `at`; the count goes on the day the reply arrived, however much later it was settled.
  */
-async function suppressAll(tx: OutreachTx, s: Pick<Signal, "workspaceId" | "credentialId" | "senderEmail" | "personId" | "actionId">, at: Date) {
+async function suppressAll(tx: OutreachTx, s: Pick<Signal, "workspaceId" | "credentialId" | "senderEmail" | "personId" | "actionId" | "receivedAt">, at: Date) {
+  const mailbox = (s.actionId && (await sendingMailbox(tx, s.actionId))) || s.credentialId;
+  if (mailbox) await lockMailbox(tx, mailbox);
   const group = s.personId ? await emailsOfGroup(tx, s.personId) : [];
   for (const email of new Set([s.senderEmail, ...group])) await suppress(tx, s.workspaceId, email, "reply", at);
-  const mailbox = (s.actionId && (await sendingMailbox(tx, s.actionId))) || s.credentialId;
-  if (mailbox) await countSignal(tx, mailbox, "optOutReplies", at);
+  if (mailbox) await countSignal(tx, mailbox, "optOutReplies", s.receivedAt);
 }
 
 /** The Person behind a message a human wrote: not a bounce or an auto-reply. Null for anyone else. */
@@ -100,6 +102,8 @@ export function createReplies(deps: RepliesDeps) {
   /** One delivery notice row per failed address we really sent to, so a forged notice stops nobody. */
   async function bounces(tx: OutreachTx, e: InboundEvent, recipients: { email: string; status: string }[], at: Date) {
     let recorded = false;
+    // The Mailbox before any address, the order an unsubscribe or opt-out takes too.
+    if (e.credentialId) await lockMailbox(tx, e.credentialId);
     for (const { email, status } of recipients) {
       // The notice flow exposes recipients, but no original-send Message-ID. Keep recipient
       // matching within the receiving Mailbox; the notice's own Message-ID is not the send's.

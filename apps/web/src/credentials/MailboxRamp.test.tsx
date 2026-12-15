@@ -6,6 +6,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "../client";
 import { withQueries } from "../testing";
+import { paceKey, rampKey } from "./actions";
 import { MailboxRamp } from "./MailboxRamp";
 
 const W = "00000000-0000-4000-8000-0000000000aa";
@@ -37,7 +38,7 @@ test("a refusal says why, and someone who can't connect accounts sees no button"
   const post = vi.spyOn(api, "POST").mockImplementationOnce((() => reply(409, { error: "not_at_floor" })) as never).mockImplementationOnce((() => reply(500, { error: "boom" })) as never);
   render(withQueries(<MailboxRamp workspaceId={W} credentialId={M} name="Sales" mayEdit />));
   await userEvent.click(await screen.findByRole("button", BUTTON));
-  expect((await screen.findByRole("alert")).textContent).toBe("It has already moved off its starting pace, so it can't start higher now.");
+  expect((await screen.findByRole("alert")).textContent).toBe("It has already moved off its starting pace or sent email, so it can't start higher now.");
   await userEvent.click(screen.getByRole("button", BUTTON));
   expect((await screen.findByRole("alert")).textContent).toBe("That didn't save. Try again.");
   expect(post).toHaveBeenCalledTimes(2);
@@ -69,4 +70,17 @@ test("a request that throws says it didn't save", async () => {
   render(withQueries(<MailboxRamp workspaceId={W} credentialId={M} name="Sales" mayEdit />));
   await userEvent.click(await screen.findByRole("button", BUTTON));
   expect((await screen.findByRole("alert")).textContent).toBe("That didn't save. Try again.");
+});
+
+test("a refusal stays in view when the refreshed ramp no longer shows the line", async () => {
+  vi.spyOn(api, "GET").mockImplementationOnce((() => reply(200, NEW)) as never).mockImplementation((() => reply(200, { ramp: 50, dailyLimit: 50, mayEstablish: false })) as never);
+  vi.spyOn(api, "POST").mockImplementation((() => reply(409, { error: "not_at_floor" })) as never);
+  render(withQueries(<MailboxRamp workspaceId={W} credentialId={M} name="Sales" mayEdit />));
+  await userEvent.click(await screen.findByRole("button", BUTTON));
+  await vi.waitFor(() => expect(screen.queryByText(LINE)).toBeNull());
+  expect(screen.getByRole("alert").textContent).toBe("It has already moved off its starting pace or sent email, so it can't start higher now.");
+});
+
+test("saving a pace refreshes the ramp, whose key sits under the pace's", () => {
+  expect(rampKey(W, M).slice(0, paceKey(W, M).length)).toEqual(paceKey(W, M));
 });

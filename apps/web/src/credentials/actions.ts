@@ -166,8 +166,8 @@ export const domainQuery = (workspaceId: string, credentialId: string) =>
     queryFn: () => call(api.GET("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/domain", { params: { path: { workspaceId, credentialId } } })),
     staleTime: 10 * 60_000,
   });
-/** A Mailbox's ramp beside its daily limit. */
-export const rampKey = (workspaceId: string, credentialId: string) => inWorkspace(workspaceId, "mailbox-ramp", credentialId);
+/** A Mailbox's ramp beside its daily limit. Under the pace's key, so saving a pace refreshes it too. */
+export const rampKey = (workspaceId: string, credentialId: string) => [...paceKey(workspaceId, credentialId), "ramp"] as const;
 export const rampQuery = (workspaceId: string, credentialId: string) =>
   queryOptions({
     queryKey: rampKey(workspaceId, credentialId),

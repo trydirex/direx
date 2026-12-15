@@ -115,7 +115,7 @@ again, and a pause for bounces or a provider refusing an email halves it, never 
 it is. A new account that sends its full limit on day one is what mail providers flag as spam.
 
 If the account is older and already sends email, press **It's an established account** on its card
-while it is still at 20 and not paused. It then starts at 50. Mailboxes connected before this
+before it sends its first email, while it is at 20 and not paused. It then starts at 50. Mailboxes connected before this
 existed have no ramp and send up to their daily limit.
 
 ## The sending domain

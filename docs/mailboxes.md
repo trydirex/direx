@@ -128,12 +128,13 @@ missing. An address at a shared provider such as gmail.com needs none of this fr
 DNS only when the card is shown, so the check costs nothing and sends nothing.
 
 A server can require this for cold mail: set `DIREX_REQUIRE_DOMAIN_AUTH=cold` (the default is
-`off`). Cold and marketing email from a Mailbox whose domain has no SPF record naming its provider,
-directly or through records it includes, or no DMARC record of any policy, is then held as "this
-Mailbox's domain doesn't pass SPF and DMARC yet". The domain is the one in the address the Mailbox
-sends from. DKIM isn't required for this: Direx can only look for a key under the selectors it
-knows, so the card may show no key for a domain that signs under its own. Follow-ups and replies
-aren't held. Direx reads each Mailbox's domain again once a day, and when its card checks DNS.
+`off`). Cold and marketing email from a Mailbox whose domain fails SPF, or has no DMARC record of
+any policy, is then held as "this Mailbox's domain doesn't pass SPF and DMARC yet". For a Gmail
+Mailbox, SPF must name Google, directly or through records it includes. For a Mailbox connected
+with a password, Direx doesn't know the provider, so any SPF record passes. The domain is the one
+in the address the Mailbox sends from. DKIM isn't required for this: Direx can only look for a key
+under the selectors it knows, so the card may show no key for a domain that signs under its own.
+Follow-ups and replies aren't held. Direx reads each Mailbox's domain again once a day, and when its card checks DNS.
 After fixing DNS, reload the page with the card, since the card keeps an answer for ten minutes,
 and held email goes within a minute of a passing check, through every check again. A failed lookup
 keeps the last answer. Setting `DIREX_REQUIRE_DOMAIN_AUTH` back to `off` lets held email go within

@@ -732,6 +732,10 @@
     "0178_org_owner_lock.sql": {
       "sha256": "a8510a366e9865ed82cff0de61c0dd2f80349f35cd3d882aa3a3c475fd3ad73f",
       "description": "Add system.lock_org_standing, which takes the row lock, shared, of each live Workspace a user owns in an Organization, then reads their standing there again, so adding a Workspace checks the caller is still an Owner in the inserting transaction"
+    },
+    "0179_org_owner_lock_closed.sql": {
+      "sha256": "33c8051acc731b6a3db10a0e411a4653a1f723ec0207126b1e0d7de5acaadba5",
+      "description": "Replace system.lock_org_standing so only Owner rows in Workspaces it has locked count; Owner rows found elsewhere are locked in a further pass and the check runs again, closing the gap where a Workspace the user became Owner of during the lock wait approved the insert unlocked"
     }
   }
 }

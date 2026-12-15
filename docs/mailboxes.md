@@ -103,6 +103,13 @@ Each email's unsubscribe link points at the server's own address, or at
 filter that lists it never lists the domain you sign in at. Changing it applies to emails written
 after; links already written keep working as long as their old domain still reaches the server.
 
+Each Mailbox's card shows its last seven days: how many emails it sent, how many bounced for good,
+and how many recipients asked to stop, by unsubscribing or by reply. A bounce or a stop counts on
+the day it arrives, so it can be about an email sent the week before. Mail providers send a mailbox
+no spam reports, so asking to stop is the nearest sign that mail isn't wanted. A rise in either is
+the time to look at who the Mailbox writes to. Direx keeps these counts, and never an address, for
+13 months.
+
 Only an Owner can undo an opt-out, and only one that was read from a reply. They sign in again and
 give a reason. Direx keeps the reason with the original words, and a later "stop" opts the Person
 out again. Unsubscribe clicks and bounces can't be undone.

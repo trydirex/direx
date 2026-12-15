@@ -20,7 +20,7 @@ import { BRIEF_OUTPUT_KEY, briefSink, createPageReader, seoDefinitions, seoKinds
 import { COMPARISON_OUTPUT_KEY, competitorDefinitions, competitorKinds, createLabels, createMoves, LABELS_OUTPUT_KEY, POST_OUTPUT_KEY } from "./modules/competitors/index";
 import { newsletterAfterSend, newsletterKinds, newsletterWeekly } from "./modules/newsletter/index";
 import { createStandingRules, ruleStillCovers, standingRuleKinds, suspendForAgent, suspendOnProviderLimit, suspendOnStale } from "./modules/standing-rules/index";
-import { connectedMailboxes, createMailboxDomains, createReplies, createReplyDesk, mailMembers, replyDeskKind, finishHeaderCheck, humanReply, isProbeCapability, mailFrom, newsletterSync, optOutReviewKind, outreachFloors, pauseOnProviderAbuse, probeRecipient, slowOnSendingLimit, sweepRamps, probeWordingVersion, recordSentMail, requireDomainAuthFromEnv, sendingPaused, type Outreach, type ProbeFor, type SendFor } from "./modules/outreach/index";
+import { connectedMailboxes, countMailboxSend, createMailboxDomains, createReplies, createReplyDesk, mailMembers, replyDeskKind, finishHeaderCheck, humanReply, isProbeCapability, mailFrom, newsletterSync, optOutReviewKind, outreachFloors, pauseOnProviderAbuse, probeRecipient, slowOnSendingLimit, sweepRamps, probeWordingVersion, recordSentMail, requireDomainAuthFromEnv, sendingPaused, type Outreach, type ProbeFor, type SendFor } from "./modules/outreach/index";
 import { planDefinitions, planKinds, planSinks } from "./modules/plans/index";
 import { createLedger, type SigningKeys } from "./modules/ledger/index";
 import { accountHealthCheck, pauseOnAccountLimit, postAppearance, postLimitCheck, previewOf, socialCapacity, socialKinds } from "./modules/social/index";
@@ -212,6 +212,7 @@ export async function compose(opts: WorkerOptions) {
       await slowOnSendingLimit({ now })(tx, action, limit);
       await stopOnAccountLimit(now)(tx, action, limit);
     },
+    onSent: countMailboxSend({ now }),
     // items is built after the ledger; the hook only runs once dispatch has started.
     onKeysLost: (tx, workspaceId) => items.openKeysLostIn(tx, workspaceId).then(() => undefined),
     onLateChanged: (tx, workspaceId) => items.refreshLateIn(tx, workspaceId),

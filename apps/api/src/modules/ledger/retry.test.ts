@@ -9,7 +9,9 @@ import { fakeEffect, person, scheduledAction, testLedger } from "./test-effects"
 const W = crypto.randomUUID();
 const effects: Record<string, EffectCapability> = {};
 const checks: Check[] = [];
-const { clock, ledger } = await testLedger({ effects, checks, executeTimeoutMs: 100 });
+// Every Action the ledger says went out, in order.
+const wentOut: string[] = [];
+const { clock, ledger } = await testLedger({ effects, checks, executeTimeoutMs: 100, onSent: async (_tx, a) => void wentOut.push(a.id) });
 
 async function setup(dedupe: "blind" | "queryable" | "provider_idempotent", opts: Parameters<typeof fakeEffect>[1] = {}) {
   const cap = `test.${crypto.randomUUID()}`;
@@ -118,12 +120,17 @@ test("a person marks a blind unknown outcome sent, or resends it accepting the r
 
   const m = await ledger.resolveUnknown(W, marked.id, "mark_sent", person.userId);
   expect(m.ok && m.action.state).toBe("sent");
+  // A person marking it sent tells the hook, once; a refused second try tells it nothing.
+  expect(wentOut.filter((id) => id === marked.id)).toEqual([marked.id]);
+  expect(await ledger.resolveUnknown(W, marked.id, "mark_sent", person.userId)).toMatchObject({ ok: false });
+  expect(wentOut.filter((id) => id === marked.id)).toEqual([marked.id]);
   expect(marked.fake.calls).toHaveLength(1);
 
   const r = await ledger.resolveUnknown(W, resent.id, "resend", person.userId);
   expect(r.ok && r.action.state).toBe("claimed");
   await ledger.run(W, resent.id);
   expect((await get(resent.id)).state).toBe("sent");
+  expect(wentOut.filter((id) => id === resent.id)).toEqual([resent.id]);
   expect(resent.fake.calls).toHaveLength(2);
   const decision = (await ledger.getEvents(W, resent.id)).find((e) => e.detail === "resend accepted with duplicate risk");
   expect(decision?.actorUserId).toBe(person.userId);

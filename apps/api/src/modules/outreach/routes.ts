@@ -9,7 +9,7 @@ import { mailboxChecks } from "./application/header-check";
 import { HOOK_MAX_BYTES, type HoldHooks } from "./application/hold-hooks";
 import type { Holds } from "./application/holds";
 import { createMailboxDomains, type MailboxDomains } from "./application/domain-report";
-import type { MailboxPauses } from "./application/mailboxes";
+import { HEALTH_DAYS, type MailboxPauses } from "./application/mailboxes";
 import { CHANNELS, type OutsideTouches } from "./application/outside-touches";
 import { authenticated } from "./domain/domain-report";
 import { BASES, CONFIDENCES, ENTITY_TYPES, WARNINGS } from "./domain/eligibility";
@@ -325,6 +325,25 @@ const establishedRoute = createRoute({
   request: { params: ws.extend({ credentialId: z.uuid() }) },
   responses: { 200: json(Ok, "Its ramp starts higher"), ...errors },
 });
+const MailboxHealth = z
+  .object({
+    days: z.number().int(),
+    sent: z.number().int(),
+    hardBounces: z.number().int(),
+    unsubscribes: z.number().int(),
+    optOutReplies: z.number().int(),
+    providerLimits: z.number().int(),
+    providerAbuse: z.number().int(),
+    pauses: z.number().int(),
+  })
+  .openapi("MailboxHealth");
+const healthRoute = createRoute({
+  method: "get",
+  path: "/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/health",
+  middleware: [requirePermission("workspace.read")],
+  request: { params: ws.extend({ credentialId: z.uuid() }) },
+  responses: { 200: json(MailboxHealth, "What the Mailbox's mail met over the last days, as counts"), ...errors },
+});
 const pausesRoute = createRoute({
   method: "get",
   path: "/api/w/{workspaceId}/outreach/mailbox-pauses",
@@ -364,6 +383,11 @@ export function outreachRoutes(deps: { outreach: () => Outreach; outsideTouches?
     app.openapi(pausesRoute, async (c) => {
       const list = await pauses().paused(c.req.valid("param").workspaceId);
       return c.json({ pauses: list.map((p) => ({ ...p, pausedAt: p.pausedAt.toISOString() })) }, 200);
+    });
+    app.openapi(healthRoute, async (c) => {
+      const { workspaceId, credentialId } = c.req.valid("param");
+      const r = await pauses().health(workspaceId, credentialId);
+      return r ? c.json({ days: HEALTH_DAYS, ...r }, 200) : c.json({ error: "not_found" }, 404);
     });
     app.openapi(mailboxPauseRoute, async (c) => {
       const { workspaceId, credentialId } = c.req.valid("param");

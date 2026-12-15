@@ -62,6 +62,8 @@ export type DispatcherDeps = {
   onProviderLimit?: ((tx: LedgerTx, ruleId: string, limit: "sending_limit" | "abuse") => Promise<void>) | undefined;
   /** The provider said this Action's sender is over a limit, however the Action was approved. */
   onAccountLimit?: ((tx: LedgerTx, action: ActionRow, limit: "sending_limit" | "abuse", detail: string | undefined) => Promise<void>) | undefined;
+  /** An Action went out, as its provider said or a reconcile found. Same transaction. */
+  onSent?: ((tx: LedgerTx, action: ActionRow) => Promise<void>) | undefined;
   /** An Action was held because another root key wrapped its Workspace's data key. Same transaction. */
   onKeysLost?: ((tx: LedgerTx, workspaceId: string) => Promise<void>) | undefined;
   /** An Action became late, or a late one moved on. Same transaction. */
@@ -276,7 +278,7 @@ export function dispatcher(deps: DispatcherDeps) {
         return holdWithRetry(tx, cur, "outcome_unknown", autoRetry(cur, at), at, { dispatchGapMs: gapMs });
       }
       if (outcome.kind === "sent") {
-        await transition(
+        const sent = await transition(
           tx,
           cur,
           {
@@ -287,6 +289,7 @@ export function dispatcher(deps: DispatcherDeps) {
           SYSTEM,
           at,
         );
+        if (sent !== "stale") await deps.onSent?.(tx, sent);
         return;
       }
       // Nobody read a rule's email, so the provider calling it too many or abuse stops the rule.
@@ -367,13 +370,14 @@ export function dispatcher(deps: DispatcherDeps) {
       const row = await lockAction(tx, peek.id);
       if (!row || row.version !== peek.version) return "again";
       if (res.kind === "sent") {
-        await transition(
+        const sent = await transition(
           tx,
           row,
           { state: "sent", detail: "confirmed by reconcile", set: { providerRef: res.providerRef ?? null, result: resultOf(res), nextAttemptAt: null, outcomeUnknownAt: null } },
           SYSTEM,
           at,
         );
+        if (sent !== "stale") await deps.onSent?.(tx, sent);
         return "done";
       }
       if (res.kind === "not_sent") {

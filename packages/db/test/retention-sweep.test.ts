@@ -71,6 +71,10 @@ async function seed(c: pg.Client) {
   await outside("expired", -1);
   await outside("kept", 1);
 
+  const signals = (day: string) => c.query(`insert into reputation_signals (workspace_id, credential_id, day, sent) values ($1, $2, $3, 1)`, [W, cred[0].id, day]);
+  await signals(ago(400).slice(0, 10));
+  await signals(ago(30).slice(0, 10));
+
   const competitor = async (name: string) => {
     const { rows } = await c.query(`insert into competitors (workspace_id, name, pricing_url, created_by, created_at, updated_at) values ($1, $2, 'https://a.example/', $3, now(), now()) returning id`, [W, name, U]);
     ids.set(name, rows[0].id);
@@ -122,6 +126,7 @@ test("each table loses its old terminal rows and keeps what is in flight or stil
     "public.credential_access_events": 1,
     "public.competitor_snapshots": 2,
     "public.outside_posts": 1,
+    "public.reputation_signals": 1,
   });
   expect(await left(`select event_id from trigger_events`)).toEqual(["recent"]);
   expect((await left(`select idempotency_key from model_calls order by 1`)).sort()).toEqual(["old and in flight", "recent"]);
@@ -132,8 +137,9 @@ test("each table loses its old terminal rows and keeps what is in flight or stil
   // The Change between two pruned reads went with them.
   expect(await left(`select count(*)::int from competitor_changes`)).toEqual([0]);
   expect(await left(`select provider_post_id from outside_posts`)).toEqual(["kept"]);
+  expect(await left(`select day::text from reputation_signals`)).toEqual([ago(30).slice(0, 10)]);
   // A second run finds nothing.
-  expect(Object.values(await sweepRetention())).toEqual([0, 0, 0, 0, 0, 0]);
+  expect(Object.values(await sweepRetention())).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
 
 test("another Workspace reads none of a Workspace's outside posts", async () => {

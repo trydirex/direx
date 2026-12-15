@@ -39,6 +39,8 @@ export type LedgerDeps = {
   onProviderLimit?: (tx: LedgerTx, ruleId: string, limit: "sending_limit" | "abuse") => Promise<void>;
   /** A provider refused an Action as over its sender's limit or as abuse, however it was approved. Same transaction. */
   onAccountLimit?: (tx: LedgerTx, action: { id: string; workspaceId: string; capability: string; credentialId: string | null }, limit: "sending_limit" | "abuse", detail: string | undefined) => Promise<void>;
+  /** An Action went out: its provider said so, a reconcile found it, or a person marked it sent. Same transaction. */
+  onSent?: (tx: LedgerTx, action: { id: string; workspaceId: string; capability: string; credentialId: string | null }) => Promise<void>;
   /** An Action was held because another root key wrapped its Workspace's data key. Same transaction. */
   onKeysLost?: (tx: LedgerTx, workspaceId: string) => Promise<void>;
   /** An Action became late, or a late one was resumed, moved, resent or cancelled. Same transaction. */
@@ -64,11 +66,12 @@ export function createLedger(deps: LedgerDeps) {
     onRuleStale: deps.onRuleStale,
     onProviderLimit: deps.onProviderLimit,
     onAccountLimit: deps.onAccountLimit,
+    onSent: deps.onSent,
     onKeysLost: deps.onKeysLost,
     onLateChanged: deps.onLateChanged,
     onLater: deps.onLater,
   });
-  const life = lifecycle({ boss: deps.boss, signingKeys: deps.signingKeys, now, resolvers, onLateChanged: deps.onLateChanged });
+  const life = lifecycle({ boss: deps.boss, signingKeys: deps.signingKeys, now, resolvers, onLateChanged: deps.onLateChanged, onSent: deps.onSent });
   return {
     ...life,
     run: d.run,

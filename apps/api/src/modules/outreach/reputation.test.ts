@@ -5,7 +5,7 @@ import { afterAll, expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
 import { testIdentity } from "../identity/test-auth";
 import { countSignal, dayOf, signalsSince } from "./adapters/reputation";
-import { inWorkspace } from "./adapters/repo";
+import { inWorkspace, type OutreachTx } from "./adapters/repo";
 import { pauseOnProviderAbuse, slowOnSendingLimit } from "./index";
 
 const SEND = "com.trydirex.gmail/email.send";
@@ -65,4 +65,38 @@ test("a provider's refusals are counted, and an abuse refusal counts the pause o
     await pauseOnProviderAbuse({ now: () => at })(tx, { capability: "com.trydirex.x/social.publish", credentialId: id }, "abuse");
   });
   expect(await inWorkspace(W, (tx) => signalsSince(tx, id, dayOf(at)))).toEqual({ ...NONE, providerLimits: 1, providerAbuse: 2, pauses: 1 });
+});
+
+test("every count locks the Mailbox before its count row, so a refusal can't deadlock with a bounce pause", async () => {
+  const id = await mailbox();
+  const at = new Date();
+  const action = { capability: SEND, credentialId: id };
+  const blocker = await ownerClient();
+  const other = await ownerClient();
+  try {
+    // The last runs on a Mailbox already paused and without a ramp, which neither hook writes.
+    const counts = [
+      (tx: OutreachTx) => slowOnSendingLimit({ now: () => at })(tx, action, "sending_limit"),
+      (tx: OutreachTx) => pauseOnProviderAbuse({ now: () => at })(tx, action, "abuse"),
+      (tx: OutreachTx) => countSignal(tx, id, "hardBounces", at),
+    ];
+    for (const count of counts) {
+      // Another transaction holds the Mailbox's row, as a bounce pause does before it counts.
+      await blocker.query("begin");
+      await blocker.query("select 1 from credentials where id = $1 for no key update", [id]);
+      const pid = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const hooked = inWorkspace(W, count);
+      await expect.poll(async () => (await q("select count(*)::int as n from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid]))[0]!.n).toBe(1);
+      // While the hook waits on the Mailbox, its count row is free.
+      await other.query("begin");
+      await other.query("set local lock_timeout = '2s'");
+      await other.query("insert into reputation_signals (workspace_id, credential_id, day, pauses) values ($1, $2, $3, 1) on conflict (workspace_id, credential_id, day) do update set pauses = reputation_signals.pauses + 1", [W, id, dayOf(at)]);
+      await other.query("rollback");
+      await blocker.query("commit");
+      await hooked;
+    }
+  } finally {
+    await blocker.end();
+    await other.end();
+  }
 });

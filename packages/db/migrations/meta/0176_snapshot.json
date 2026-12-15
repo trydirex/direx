@@ -9072,7 +9072,23 @@
           "default": 0
         }
       },
-      "indexes": {},
+      "indexes": {
+        "reputation_signals_day_idx": {
+          "name": "reputation_signals_day_idx",
+          "columns": [
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "reputation_signals_workspace_fk": {
           "name": "reputation_signals_workspace_fk",

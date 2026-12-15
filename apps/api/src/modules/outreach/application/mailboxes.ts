@@ -21,8 +21,9 @@ export async function pauseOnBounces(tx: OutreachTx, credentialId: string, at: D
   const state = await pauseOf(tx, credentialId);
   if (!state || state.pausedAt) return;
   if (!shouldPause(await latestSends(tx, credentialId, state.resumedAt, PAUSE_WINDOW))) return;
-  if (await setPause(tx, credentialId, { reason: "bounces", by: null, at, resumedAt: state.resumedAt })) await countSignal(tx, credentialId, "pauses", at);
+  const paused = await setPause(tx, credentialId, { reason: "bounces", by: null, at, resumedAt: state.resumedAt });
   await halveRampOf(tx, credentialId, at);
+  if (paused) await countSignal(tx, credentialId, "pauses", at);
 }
 
 // Every effect that sends an email from a Mailbox.
@@ -40,9 +41,10 @@ export const pauseOnProviderAbuse =
     if (limit !== "abuse" || !action.credentialId || !isMailboxMailEffect(action.capability)) return;
     const tx = rawTx as OutreachTx;
     const at = deps.now();
-    await countSignal(tx, action.credentialId, "providerAbuse", at);
-    if (await setPause(tx, action.credentialId, { reason: "provider_abuse", by: null, at })) await countSignal(tx, action.credentialId, "pauses", at);
+    const paused = await setPause(tx, action.credentialId, { reason: "provider_abuse", by: null, at });
     await halveRampOf(tx, action.credentialId, at);
+    await countSignal(tx, action.credentialId, "providerAbuse", at);
+    if (paused) await countSignal(tx, action.credentialId, "pauses", at);
   };
 
 /** The ledger's hook: a provider saying a Mailbox's email is over its sending limit halves the Mailbox's ramp. */
@@ -51,8 +53,8 @@ export const slowOnSendingLimit =
   async (rawTx: unknown, action: { capability: string; credentialId: string | null }, limit: "sending_limit" | "abuse"): Promise<void> => {
     if (limit !== "sending_limit" || !action.credentialId || !isMailboxMailEffect(action.capability)) return;
     const at = deps.now();
-    await countSignal(rawTx as OutreachTx, action.credentialId, "providerLimits", at);
     await halveRampOf(rawTx as OutreachTx, action.credentialId, at);
+    await countSignal(rawTx as OutreachTx, action.credentialId, "providerLimits", at);
   };
 
 /** The nightly sweep: each Mailbox on a ramp grows a step after clean days, or starts them again after a bounce. */

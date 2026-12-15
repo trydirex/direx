@@ -92,10 +92,13 @@ test("the provider's include counts through the domain's own includes and a redi
   // An include that names nothing, or loops back, is passed over; one that can't be read leaves it open.
   expect(await via({ "acme.test": ["v=spf1 include:gone.acme.test include:_spf.acme.test -all"], "_spf.acme.test": ["v=spf1 include:acme.test"] })).toBe("no_provider_include");
   expect(await via({ "acme.test": ["v=spf1 include:_spf.acme.test -all"], "_spf.acme.test": "ESERVFAIL" })).toBe("unknown");
-  // Ten records followed in a chain is the limit; the eleventh is never read.
+  // Nothing after an all mechanism is reached, in the domain's record or one it includes.
+  expect(await via({ "acme.test": ["v=spf1 -all include:_spf.google.com"] })).toBe("no_provider_include");
+  expect(await via({ "acme.test": ["v=spf1 include:relay.acme.test -all"], "relay.acme.test": ["v=spf1 -all include:_spf.google.com"] })).toBe("no_provider_include");
+  // Ten includes followed in a chain, the provider's counted, is the limit; an eleventh is an error.
   const chain = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`s${i}.acme.test`, [`v=spf1 include:${i === 10 ? "_spf.google.com" : `s${i + 1}.acme.test`}`]]));
-  expect(await via({ ...chain, "acme.test": ["v=spf1 include:s1.acme.test -all"] })).toBe("pass");
-  expect(await via({ ...chain, "acme.test": ["v=spf1 include:s0.acme.test -all"] })).toBe("unknown");
+  expect(await via({ ...chain, "acme.test": ["v=spf1 include:s2.acme.test -all"] })).toBe("pass");
+  expect(await via({ ...chain, "acme.test": ["v=spf1 include:s1.acme.test -all"] })).toBe("unknown");
 });
 
 const { routes, signIn, createOrg, call } = testIdentity();

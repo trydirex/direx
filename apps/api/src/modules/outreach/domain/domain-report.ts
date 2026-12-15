@@ -16,7 +16,7 @@ export type DomainReport = {
   /** A shared mail provider's domain, such as gmail.com: its SPF, DKIM and DMARC are the provider's. */
   consumer: boolean;
   mx: "pass" | "missing" | "unknown";
-  /** `no_provider_include`: an SPF record that doesn't name the Mailbox's provider. */
+  /** `no_provider_include`: an SPF record that doesn't name the Mailbox's provider, directly or through records it includes. */
   spf: "pass" | "missing" | "no_provider_include" | "unknown";
   dkim: "pass" | "not_found" | "unknown";
   dmarc: "none" | "quarantine" | "reject" | "missing" | "unknown";
@@ -39,17 +39,54 @@ async function lookup<T>(f: () => Promise<T>): Promise<Lookup<T>> {
 }
 const records = (txt: string[][]) => txt.map((chunks) => chunks.join(""));
 
-function spfOf(r: Lookup<string[][]>, provider: MailProvider | null): DomainReport["spf"] {
-  if (!r.ok) return r.missing ? "missing" : "unknown";
+/** RFC 7208 §4.6.4: one SPF evaluation may follow at most ten names through include and redirect. */
+const SPF_LOOKUPS = 10;
+
+/** The one SPF record in a TXT answer, or why there is none to read. */
+function spfRecord(r: Lookup<string[][]>): { record: string } | { status: "missing" | "unknown" } {
+  if (!r.ok) return { status: r.missing ? "missing" : "unknown" };
   const spfs = records(r.value).filter((t) => /^v=spf1(\s|$)/i.test(t.trim()));
-  if (spfs.length > 1) return "unknown"; // SPF receivers treat multiple records as a permanent error.
-  const [spf] = spfs;
-  if (!spf) return "missing";
-  if (provider) {
-    const include = `include:${SPF_INCLUDE[provider]}`;
-    if (!spf.toLowerCase().split(/\s+/).some((term) => term === include || term === `+${include}`)) return "no_provider_include";
+  if (spfs.length > 1) return { status: "unknown" }; // SPF receivers treat multiple records as a permanent error.
+  return spfs[0] ? { record: spfs[0] } : { status: "missing" };
+}
+
+/**
+ * Whether `record` passes mail from `target`'s senders: through a passing include of it, or of a
+ * record that includes it in turn, or a redirect to either. Null when a lookup failed, or the
+ * lookups ran out, before it was found; a name seen before isn't read again.
+ */
+async function spfAuthorizes(record: string, target: string, dns: DomainDns, budget: { left: number }, seen: Set<string>): Promise<boolean | null> {
+  const terms = record.toLowerCase().trim().split(/\s+/).slice(1);
+  // A redirect counts only in a record with no all mechanism, and only once every mechanism missed.
+  const hasAll = terms.some((t) => /^[+?~-]?all$/.test(t));
+  const names = [
+    ...terms.flatMap((t) => /^\+?include:(.+)$/.exec(t)?.[1] ?? []),
+    ...(hasAll ? [] : terms.flatMap((t) => /^redirect=(.+)$/.exec(t)?.[1] ?? [])),
+  ].map((n) => n.replace(/\.$/, ""));
+  let open = false;
+  for (const name of names) {
+    if (name === target) return true;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    if (budget.left-- <= 0) return null;
+    const next = spfRecord(await lookup(() => dns.txt(name)));
+    if (!("record" in next)) {
+      open ||= next.status === "unknown";
+      continue;
+    }
+    const found = await spfAuthorizes(next.record, target, dns, budget, seen);
+    if (found) return true;
+    open ||= found === null;
   }
-  return "pass";
+  return open ? null : false;
+}
+
+async function spfOf(domain: string, dns: DomainDns, provider: MailProvider | null): Promise<DomainReport["spf"]> {
+  const own = spfRecord(await lookup(() => dns.txt(domain)));
+  if (!("record" in own)) return own.status;
+  if (!provider) return "pass";
+  const found = await spfAuthorizes(own.record, SPF_INCLUDE[provider], dns, { left: SPF_LOOKUPS }, new Set([domain]));
+  return found ? "pass" : found === null ? "unknown" : "no_provider_include";
 }
 
 function dmarcPolicy(value: string | undefined) {
@@ -130,7 +167,7 @@ export async function domainReport(domain: string, dns: DomainDns, a: { consumer
   const selectors = [...new Set([...(a.provider ? DKIM_SELECTORS[a.provider] : [...DKIM_SELECTORS.google, ...DKIM_SELECTORS.microsoft]), ...(a.selectors ?? [])])];
   const [mx, spf, dmarc, ...dkim] = await Promise.all([
     lookup(() => dns.mx(d)),
-    lookup(() => dns.txt(d)),
+    spfOf(d, dns, a.provider),
     discoverDmarc(d, dns),
     ...selectors.map((s) => lookup(() => dns.txt(`${s}._domainkey.${d}`))),
   ]);
@@ -139,7 +176,7 @@ export async function domainReport(domain: string, dns: DomainDns, a: { consumer
     domain: d,
     consumer: a.consumer,
     mx: mx.ok ? (mx.value.some((r) => r.exchange !== "" && r.exchange !== ".") ? "pass" : "missing") : mx.missing ? "missing" : "unknown",
-    spf: spfOf(spf, a.provider),
+    spf,
     dkim: dkimKey ? "pass" : dkim.every((r) => r.ok || r.missing) ? "not_found" : "unknown",
     dmarc,
   };

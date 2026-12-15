@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A Mailbox's daily reputation counts: added in the event's own transaction, one per event, per UTC
 // day, in the Mailbox's own Workspace and seen by no other.
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import { afterAll, expect, test } from "vitest";
 import { ownerClient } from "../../../../../test/db";
 import { testIdentity } from "../identity/test-auth";
 import { countSignal, dayOf, signalsSince } from "./adapters/reputation";
 import { inWorkspace, type OutreachTx } from "./adapters/repo";
-import { pauseOnProviderAbuse, slowOnSendingLimit } from "./index";
+import { createMailboxPauses, outreachRoutes, pauseOnProviderAbuse, slowOnSendingLimit, type Outreach } from "./index";
 
 const SEND = "com.trydirex.gmail/email.send";
-const { signIn, createOrg } = testIdentity();
+const { routes, signIn, createOrg, call } = testIdentity();
+let clockAt = new Date("2026-11-09T12:00:00Z");
+// Only the health route runs here; nothing resumes a paused Mailbox.
+const unused = (): never => { throw new Error("not used here"); };
+(routes as unknown as OpenAPIHono).route("/", outreachRoutes({ outreach: unused as () => Outreach, pauses: () => createMailboxPauses({ ledger: unused, now: () => clockAt }) }));
 const cookie = await signIn();
 const W = (await createOrg(cookie)).workspace.id;
 const other = (await createOrg(cookie, "Other")).workspace.id;
@@ -99,4 +104,23 @@ test("every count locks the Mailbox before its count row, so a refusal can't dea
     await blocker.end();
     await other.end();
   }
+});
+
+test("the health line adds up the last seven days, today included, and only for this Workspace's Mailbox", async () => {
+  const id = await mailbox();
+  await inWorkspace(W, async (tx) => {
+    for (let i = 0; i < 4; i++) await countSignal(tx, id, "sent", new Date("2026-11-09T08:00:00Z"));
+    await countSignal(tx, id, "hardBounces", new Date("2026-11-03T08:00:00Z"));
+    // Eight days back: outside the window.
+    await countSignal(tx, id, "unsubscribes", new Date("2026-11-02T08:00:00Z"));
+  });
+  const health = async (path: string) => {
+    const r = await call(path, cookie);
+    return { status: r.status, body: await r.json() };
+  };
+  expect(await health(`/api/w/${W}/outreach/mailboxes/${id}/health`)).toEqual({ status: 200, body: { days: 7, ...NONE, sent: 4, hardBounces: 1 } });
+  clockAt = new Date("2026-11-10T12:00:00Z");
+  expect((await health(`/api/w/${W}/outreach/mailboxes/${id}/health`)).body).toMatchObject({ sent: 4, hardBounces: 0 });
+  expect((await health(`/api/w/${W}/outreach/mailboxes/${crypto.randomUUID()}/health`)).status).toBe(404);
+  expect((await health(`/api/w/${other}/outreach/mailboxes/${id}/health`)).status).toBe(404);
 });

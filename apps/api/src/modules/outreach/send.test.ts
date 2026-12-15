@@ -141,6 +141,10 @@ test("add, write, approve: one message goes out with the footer and the one-clic
   // It counts as sent from its Mailbox, once, and running it again sends and counts nothing.
   await ledger.run(W, actionId);
   expect(await sentCount()).toBe(counted + 1);
+  // An email sent before midnight and confirmed after it counts on the day it went.
+  const confirm = countMailboxSend({ now: () => new Date("2021-03-02T00:10:00Z") });
+  await inWorkspace(W, (tx) => confirm(tx, { capability: SEND, credentialId, dispatchStartedAt: new Date("2021-03-01T23:58:00Z") }));
+  expect(await q("select day::text, sent from reputation_signals where credential_id = $1 and day between '2021-03-01' and '2021-03-02'", [credentialId])).toEqual([{ day: "2021-03-01", sent: 1 }]);
   const url = header(before, "List-Unsubscribe")!.slice(1, -1);
   expect(url).toMatch(new RegExp(`^https://direx.example/api/unsubscribe/${W}/[0-9a-f]{64}$`));
   expect(header(before, "List-Unsubscribe-Post")).toBe("List-Unsubscribe=One-Click");

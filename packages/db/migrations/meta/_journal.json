@@ -1247,6 +1247,13 @@
       "when": 1797301173793,
       "tag": "0177_reputation_signals",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1797356799000,
+      "tag": "0178_org_owner_lock",
+      "breakpoints": true
     }
   ]
 }

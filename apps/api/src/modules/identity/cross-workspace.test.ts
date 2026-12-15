@@ -31,6 +31,8 @@ const OUTSIDE = [
   // The caller's own deleted Workspaces where they are Owner, names and dates only, so they can reach the export (ADR 0030 rule 008).
   "GET /api/me/deleted-workspaces",
   "POST /api/orgs",
+  // Adds a Workspace to an Organization where the caller is already an Owner of a live one; the rest get 404 or 403.
+  "POST /api/orgs/:orgId/workspaces",
   "POST /api/invites/accept",
   "POST /api/invites/preview",
   // Holds an invite or bootstrap token in a cookie for sign-up; it reads nothing, and admission checks the token (ADR 0024).

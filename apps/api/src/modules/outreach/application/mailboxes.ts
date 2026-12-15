@@ -57,6 +57,13 @@ export const slowOnSendingLimit =
     await countSignal(rawTx as OutreachTx, action.credentialId, "providerLimits", at);
   };
 
+/** The ledger's hook: an email that went from a Mailbox counts as sent, on the day it went. Probes and placement mail don't. */
+export const countMailboxSend =
+  (deps: { now: () => Date }) =>
+  async (rawTx: unknown, action: { capability: string; credentialId: string | null }): Promise<void> => {
+    if (action.credentialId && action.capability.endsWith("/email.send")) await countSignal(rawTx as OutreachTx, action.credentialId, "sent", deps.now());
+  };
+
 /** The nightly sweep: each Mailbox on a ramp grows a step after clean days, or starts them again after a bounce. */
 export async function sweepRamps(mailboxes: readonly { workspaceId: string; credentialId: string }[], now: Date): Promise<void> {
   for (const m of mailboxes) {

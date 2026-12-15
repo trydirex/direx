@@ -7,7 +7,10 @@ import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { createApp } from "../main";
 import { campaignDefinitions } from "../modules/campaigns/index";
+import { PROBE_WORDING_VERSION } from "../modules/outreach/index";
 import { TEST_SECRET, testIdentity } from "../modules/identity/test-auth";
+import { createItems } from "../modules/items/index";
+import { testLedger } from "../modules/ledger/test-effects";
 import { recordedBoss } from "./fixtures/boss";
 
 process.env.DIREX_AUTH_SECRET = TEST_SECRET;
@@ -26,6 +29,8 @@ const fakeWorker = (over: Record<string, unknown> = {}) =>
 
 const cookie = await signIn();
 const ws = (await createOrg(cookie, "Ports")).workspace.id;
+// Started once for the file, so it stops after the file rather than mid-test.
+const { ledger } = await testLedger();
 const post = (app: ReturnType<typeof createApp>["app"], path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -207,4 +212,36 @@ test("an unsubscribe domain that can't work stops the app before it serves anyth
   expect(() => createApp({ worker: () => undefined })).toThrow("DIREX_UNSUBSCRIBE_BASE_URL must be a public https:// origin with no path");
   vi.stubEnv("DIREX_UNSUBSCRIBE_BASE_URL", "https://unsubscribe.acme.test");
   expect(createApp({ worker: () => undefined }).app).toBeTruthy();
+});
+
+test("with an unsubscribe domain set, a draft's footer, its one-click header and the Mailbox check's probe all point there", async () => {
+  // The app itself is on localhost, where it would put no unsubscribe link at all.
+  vi.stubEnv("DIREX_UNSUBSCRIBE_BASE_URL", "https://unsubscribe.acme.test");
+  const prepared: { text: string; listUnsubscribe?: string }[] = [];
+  const capability = (id: string) => ({ id, dedupe: "queryable", prepare: async (_ws: string, input: { text: string; listUnsubscribe?: string }) => (prepared.push(input), { spec: input }) });
+  const worker = fakeWorker({
+    ledger,
+    items: createItems({ ledger }),
+    replies: { markReadBack: async () => {} },
+    sendFor: async () => capability("com.trydirex.gmail/email.send"),
+    probeFor: async () => ({ send: capability("com.trydirex.gmail/mailbox.probe"), read: "com.trydirex.gmail/mailbox.probe_read" }),
+  });
+  const { app, vault } = createApp({ worker: () => worker });
+  const own = (await createOrg(cookie, "Unsubscribe domain")).workspace.id;
+  const me = (await (await app.request("/api/me", { headers: { cookie } })).json()) as { user: { id: string } };
+  const saved = await vault().create({ workspaceId: own, actorUserId: me.user.id, scope: "workspace", kind: "basic", connection: "imap_smtp", key: "me@acme.test", name: "Mailbox", meta: { username: "me@acme.test" }, value: { password: "x" } });
+  if (!saved.ok) throw new Error(saved.reason);
+  const put = (path: string, body: unknown) => app.request(path, { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+  expect((await put(`/api/w/${own}/outreach/identity`, { senderName: "Sam at Acme", postalAddress: "1 Main St" })).status).toBe(200);
+  const person = (await (await post(app, `/api/w/${own}/outreach/people`, { email: "pat@example.com", country: "US", basis: "legitimate_interest", evidence: "Asked at a meetup" })).json()) as { id: string };
+
+  expect((await post(app, `/api/w/${own}/outreach/emails`, { personId: person.id, credentialId: saved.credential.id, touchClass: "cold", subject: "Hello", text: "Hi Pat" })).status).toBe(200);
+  // The probe's message is made before its Item, so this test ledger, which can't approve it, still sees it.
+  await post(app, `/api/w/${own}/mailboxes/${saved.credential.id}/check`, { probeWording: PROBE_WORDING_VERSION });
+  expect(prepared).toHaveLength(2);
+  for (const p of prepared) {
+    expect(p.listUnsubscribe).toMatch(new RegExp(`^https://unsubscribe\\.acme\\.test/api/unsubscribe/${own}/`));
+    expect(p.text).toContain(p.listUnsubscribe);
+    expect(p.text).not.toContain("localhost");
+  }
 });

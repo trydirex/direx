@@ -127,6 +127,14 @@ export const RETENTION: Readonly<Record<string, Retention>> = {
     sweep: "system.sweep_outside_posts",
     appDeletes: true,
   },
+  // What each Mailbox's mail met per day, as counts (Direx Cloud C-4 §4.3), swept by migration 0176.
+  // Kept 13 months, as model_calls are.
+  "public.reputation_signals": {
+    class: "operational",
+    window: "day < (now() - interval '13 months')::date",
+    readers: ["apps/api/src/modules/outreach/adapters/reputation.ts: a Mailbox's counts over a window of days"],
+    sweep: "system.sweep_reputation_signals",
+  },
   // Pruned by the app as it counts (apps/api/src/modules/tracking/application/redirect.ts), which holds DELETE.
   "public.tracking_counters": {
     class: "operational",

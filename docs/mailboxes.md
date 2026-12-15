@@ -103,6 +103,13 @@ Each email's unsubscribe link points at the server's own address, or at
 filter that lists it never lists the domain you sign in at. Changing it applies to emails written
 after; links already written keep working as long as their old domain still reaches the server.
 
+Each Mailbox's card shows its last seven days: how many emails it sent, how many bounced for good,
+and how many recipients asked to stop, by unsubscribing or by reply. A bounce or a stop counts on
+the day it arrives, so it can be about an email sent the week before. Mail providers send a mailbox
+no spam reports, so asking to stop is the nearest sign that mail isn't wanted. A rise in either is
+the time to look at who the Mailbox writes to. Direx keeps these counts, and never an address, for
+13 months.
+
 Only an Owner can undo an opt-out, and only one that was read from a reply. They sign in again and
 give a reason. Direx keeps the reason with the original words, and a later "stop" opts the Person
 out again. Unsubscribe clicks and bounces can't be undone.
@@ -134,6 +141,19 @@ record. Gmail and Yahoo require SPF, DKIM and DMARC of anyone sending them a lot
 from a domain without them lands in spam more often. The card says what to fix for each one
 missing. An address at a shared provider such as gmail.com needs none of this from you. Direx reads
 DNS only when the card is shown, so the check costs nothing and sends nothing.
+
+A server can require this for cold mail: set `DIREX_REQUIRE_DOMAIN_AUTH=cold` (the default is
+`off`). Cold and marketing email from a Mailbox whose domain fails SPF, or has no DMARC record of
+any policy, is then held as "this Mailbox's domain doesn't pass SPF and DMARC yet". For a Gmail
+Mailbox, SPF must name Google, directly or through records it includes. For a Mailbox connected
+with a password, Direx doesn't know the provider, so any SPF record passes. The domain is the one
+in the address the Mailbox sends from. DKIM isn't required for this: Direx can only look for a key
+under the selectors it knows, so the card may show no key for a domain that signs under its own.
+Follow-ups and replies aren't held. Direx reads each Mailbox's domain again once a day, and when its card checks DNS.
+After fixing DNS, reload the page with the card, since the card keeps an answer for ten minutes,
+and held email goes within a minute of a passing check, through every check again. A failed lookup
+keeps the last answer. Setting `DIREX_REQUIRE_DOMAIN_AUTH` back to `off` lets held email go within
+a minute of the restart, through every other check.
 
 ## If a send is cut off
 

@@ -63,13 +63,15 @@ export type LifecycleDeps = {
   resolvers: Record<string, (tx: LedgerTx, id: string) => Promise<string | null>>;
   /** A late Action was resumed, moved, resent or cancelled. Same transaction. */
   onLateChanged?: ((tx: LedgerTx, workspaceId: string) => Promise<void>) | undefined;
+  /** A person marked an Action sent. Same transaction. */
+  onSent?: ((tx: LedgerTx, action: ActionRow) => Promise<void>) | undefined;
 };
 
 const EDITABLE = ["draft", "needs_approval", "scheduled", "claimed", "held"];
 /** These holds name something the old approval can't vouch for, so a person has to approve again. */
 const NEEDS_NEW_APPROVAL = ["snapshot_changed", "rule_needs_review"];
 
-export function lifecycle({ boss, signingKeys, now, resolvers, onLateChanged }: LifecycleDeps) {
+export function lifecycle({ boss, signingKeys, now, resolvers, onLateChanged, onSent }: LifecycleDeps) {
   // Locks the row, lets fn decide, and maps a lost version race to "stale".
   async function changeIn(tx: LedgerTx, actionId: string, fn: (tx: LedgerTx, row: ActionRow, at: Date) => Promise<Result | ActionRow | "stale">): Promise<Result> {
     const at = now();
@@ -382,7 +384,9 @@ export function lifecycle({ boss, signingKeys, now, resolvers, onLateChanged }: 
         if (!unknown(row)) return { ok: false, reason: "wrong_state" };
         const actor = { userId };
         if (choice === "mark_sent") {
-          return transition(tx, row, { state: "sent", detail: "marked sent by a person", set: { nextAttemptAt: null, outcomeUnknownAt: null } }, actor, at);
+          const sent = await transition(tx, row, { state: "sent", detail: "marked sent by a person", set: { nextAttemptAt: null, outcomeUnknownAt: null } }, actor, at);
+          if (sent !== "stale") await onSent?.(tx, sent);
+          return sent;
         }
         // A late resend goes out at a time the person reserved, or the dispatch check holds it again.
         if (row.dueAt && isLate(row.dueAt, at) && !opts.dueAt) return { ok: false, reason: "late_needs_time" };

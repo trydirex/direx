@@ -6,11 +6,14 @@
 import type { Ledger } from "../../ledger";
 import { MAILBOX_PROBE, PLACEMENT_EFFECTS } from "../../plugins";
 import { clearPause, establishRamp, halveRampOf, latestSends, lockRamp, pauseOf, pausedMailboxes, rampLine, rampOf, setPause, setRamp } from "../adapters/pauses";
+import { countSignal, dayOf, signalsSince, type Signals } from "../adapters/reputation";
 import { inWorkspace, type OutreachTx } from "../adapters/repo";
 import { RAMP_FLOOR, sweepRamp } from "../domain/ramp";
 import { PAUSE_WINDOW, shouldPause } from "../domain/sending";
 
 export const MAILBOX_PAUSED = "mailbox_paused";
+/** The days a Mailbox's health line adds up. */
+export const HEALTH_DAYS = 7;
 
 /** Whether sends from this Mailbox are paused. */
 export const mailboxPaused = async (tx: OutreachTx, credentialId: string | null): Promise<boolean> => Boolean(credentialId && (await pauseOf(tx, credentialId))?.pausedAt);
@@ -20,8 +23,9 @@ export async function pauseOnBounces(tx: OutreachTx, credentialId: string, at: D
   const state = await pauseOf(tx, credentialId);
   if (!state || state.pausedAt) return;
   if (!shouldPause(await latestSends(tx, credentialId, state.resumedAt, PAUSE_WINDOW))) return;
-  await setPause(tx, credentialId, { reason: "bounces", by: null, at, resumedAt: state.resumedAt });
+  const paused = await setPause(tx, credentialId, { reason: "bounces", by: null, at, resumedAt: state.resumedAt });
   await halveRampOf(tx, credentialId, at);
+  if (paused) await countSignal(tx, credentialId, "pauses", at);
 }
 
 // Every effect that sends an email from a Mailbox.
@@ -37,9 +41,12 @@ export const pauseOnProviderAbuse =
   (deps: { now: () => Date }) =>
   async (rawTx: unknown, action: { capability: string; credentialId: string | null }, limit: "sending_limit" | "abuse"): Promise<void> => {
     if (limit !== "abuse" || !action.credentialId || !isMailboxMailEffect(action.capability)) return;
+    const tx = rawTx as OutreachTx;
     const at = deps.now();
-    await setPause(rawTx as OutreachTx, action.credentialId, { reason: "provider_abuse", by: null, at });
-    await halveRampOf(rawTx as OutreachTx, action.credentialId, at);
+    const paused = await setPause(tx, action.credentialId, { reason: "provider_abuse", by: null, at });
+    await halveRampOf(tx, action.credentialId, at);
+    await countSignal(tx, action.credentialId, "providerAbuse", at);
+    if (paused) await countSignal(tx, action.credentialId, "pauses", at);
   };
 
 /** The ledger's hook: a provider saying a Mailbox's email is over its sending limit halves the Mailbox's ramp. */
@@ -47,7 +54,20 @@ export const slowOnSendingLimit =
   (deps: { now: () => Date }) =>
   async (rawTx: unknown, action: { capability: string; credentialId: string | null }, limit: "sending_limit" | "abuse"): Promise<void> => {
     if (limit !== "sending_limit" || !action.credentialId || !isMailboxMailEffect(action.capability)) return;
-    await halveRampOf(rawTx as OutreachTx, action.credentialId, deps.now());
+    const at = deps.now();
+    await halveRampOf(rawTx as OutreachTx, action.credentialId, at);
+    await countSignal(rawTx as OutreachTx, action.credentialId, "providerLimits", at);
+  };
+
+/**
+ * The ledger's hook: an email that went from a Mailbox counts as sent, on the day it went. Probes and
+ * placement mail don't. That day is the start of the attempt that sent it, not when a reconcile or a
+ * person confirmed it, which can be a day later.
+ */
+export const countMailboxSend =
+  (deps: { now: () => Date }) =>
+  async (rawTx: unknown, action: { capability: string; credentialId: string | null; dispatchStartedAt: Date | null }): Promise<void> => {
+    if (action.credentialId && action.capability.endsWith("/email.send")) await countSignal(rawTx as OutreachTx, action.credentialId, "sent", action.dispatchStartedAt ?? deps.now());
   };
 
 /** The nightly sweep: each Mailbox on a ramp grows a step after clean days, or starts them again after a bounce. */
@@ -68,6 +88,10 @@ export function createMailboxPauses(deps: { ledger: () => Pick<Ledger, "resumeMa
   const now = deps.now ?? (() => new Date());
   return {
     paused: (workspaceId: string) => inWorkspace(workspaceId, pausedMailboxes),
+
+    /** What the Mailbox's mail met over the last `days` UTC days, today included; null when there is no such Mailbox. */
+    health: (workspaceId: string, credentialId: string, days = HEALTH_DAYS): Promise<Signals | null> =>
+      inWorkspace(workspaceId, async (tx) => ((await pauseOf(tx, credentialId)) ? signalsSince(tx, credentialId, dayOf(new Date(now().getTime() - (days - 1) * 86_400_000))) : null)),
 
     /** Anyone who edits may pause; resuming lets mail go again, so it takes someone who approves. */
     async set(workspaceId: string, credentialId: string, paused: boolean, who: { userId: string; mayResume: boolean }): Promise<{ ok: true } | { ok: false; reason: "not_found" | "forbidden" }> {

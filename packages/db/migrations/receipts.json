@@ -720,6 +720,14 @@
     "0175_credential_app.sql": {
       "sha256": "0f8ca8f3530f30ce7172d62d9bb24a854178ed82c22b06539f6a646aaf2d0a61",
       "description": "Adds nullable app_owner and app_client_id to credentials, naming the OAuth app that issued each oauth2 grant so its refresh and revoke use that app; no backfill"
+    },
+    "0176_mailbox_domain_auth.sql": {
+      "sha256": "89878e5dd244d79c29e967c0c760f16250fb2b920371bb0ff1f4b57004b57261",
+      "description": "A Mailbox's last domain answer: domain_authenticated and domain_checked_at on credentials, both empty until DNS is first read"
+    },
+    "0177_reputation_signals.sql": {
+      "sha256": "1b5679426b2a7ca1ad1aa8c8224864e71d9220cc2d30f50a579eaa1c098ad373",
+      "description": "reputation_signals (Direx Cloud C-4): one row of counts per Mailbox per UTC day under forced RLS, swept after 13 months by system.sweep_reputation_signals, which a day index keeps cheap; and unsubscribe_tokens.credential_id, the Mailbox a token's email went from, empty on older tokens"
     }
   }
 }

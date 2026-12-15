@@ -6,6 +6,7 @@
 import type { Ledger } from "../../ledger";
 import { MAILBOX_PROBE, PLACEMENT_EFFECTS } from "../../plugins";
 import { clearPause, halveRampOf, latestSends, lockRamp, pauseOf, pausedMailboxes, rampOf, setPause, setRamp } from "../adapters/pauses";
+import { countSignal } from "../adapters/reputation";
 import { inWorkspace, type OutreachTx } from "../adapters/repo";
 import { sweepRamp } from "../domain/ramp";
 import { PAUSE_WINDOW, shouldPause } from "../domain/sending";
@@ -20,7 +21,7 @@ export async function pauseOnBounces(tx: OutreachTx, credentialId: string, at: D
   const state = await pauseOf(tx, credentialId);
   if (!state || state.pausedAt) return;
   if (!shouldPause(await latestSends(tx, credentialId, state.resumedAt, PAUSE_WINDOW))) return;
-  await setPause(tx, credentialId, { reason: "bounces", by: null, at, resumedAt: state.resumedAt });
+  if (await setPause(tx, credentialId, { reason: "bounces", by: null, at, resumedAt: state.resumedAt })) await countSignal(tx, credentialId, "pauses", at);
   await halveRampOf(tx, credentialId, at);
 }
 
@@ -37,9 +38,11 @@ export const pauseOnProviderAbuse =
   (deps: { now: () => Date }) =>
   async (rawTx: unknown, action: { capability: string; credentialId: string | null }, limit: "sending_limit" | "abuse"): Promise<void> => {
     if (limit !== "abuse" || !action.credentialId || !isMailboxMailEffect(action.capability)) return;
+    const tx = rawTx as OutreachTx;
     const at = deps.now();
-    await setPause(rawTx as OutreachTx, action.credentialId, { reason: "provider_abuse", by: null, at });
-    await halveRampOf(rawTx as OutreachTx, action.credentialId, at);
+    await countSignal(tx, action.credentialId, "providerAbuse", at);
+    if (await setPause(tx, action.credentialId, { reason: "provider_abuse", by: null, at })) await countSignal(tx, action.credentialId, "pauses", at);
+    await halveRampOf(tx, action.credentialId, at);
   };
 
 /** The ledger's hook: a provider saying a Mailbox's email is over its sending limit halves the Mailbox's ramp. */
@@ -47,7 +50,9 @@ export const slowOnSendingLimit =
   (deps: { now: () => Date }) =>
   async (rawTx: unknown, action: { capability: string; credentialId: string | null }, limit: "sending_limit" | "abuse"): Promise<void> => {
     if (limit !== "sending_limit" || !action.credentialId || !isMailboxMailEffect(action.capability)) return;
-    await halveRampOf(rawTx as OutreachTx, action.credentialId, deps.now());
+    const at = deps.now();
+    await countSignal(rawTx as OutreachTx, action.credentialId, "providerLimits", at);
+    await halveRampOf(rawTx as OutreachTx, action.credentialId, at);
   };
 
 /** The nightly sweep: each Mailbox on a ramp grows a step after clean days, or starts them again after a bounce. */

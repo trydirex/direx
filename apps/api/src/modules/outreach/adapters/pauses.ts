@@ -28,12 +28,14 @@ export async function latestSends(tx: OutreachTx, credentialId: string, since: D
     .limit(limit);
 }
 
-/** Pauses a Mailbox that isn't paused yet. */
-export async function setPause(tx: OutreachTx, credentialId: string, p: { reason: PauseReason; by: string | null; at: Date; resumedAt?: Date | null }): Promise<void> {
-  await tx
+/** Pauses a Mailbox that isn't paused yet. Whether it did. */
+export async function setPause(tx: OutreachTx, credentialId: string, p: { reason: PauseReason; by: string | null; at: Date; resumedAt?: Date | null }): Promise<boolean> {
+  const rows = await tx
     .update(credentials)
     .set({ pausedAt: p.at, pauseReason: p.reason, pausedBy: p.by })
-    .where(and(live(credentialId), isNull(credentials.pausedAt), p.resumedAt === undefined ? undefined : p.resumedAt === null ? isNull(credentials.resumedAt) : eq(credentials.resumedAt, p.resumedAt)));
+    .where(and(live(credentialId), isNull(credentials.pausedAt), p.resumedAt === undefined ? undefined : p.resumedAt === null ? isNull(credentials.resumedAt) : eq(credentials.resumedAt, p.resumedAt)))
+    .returning({ id: credentials.id });
+  return rows.length > 0;
 }
 
 export async function clearPause(tx: OutreachTx, credentialId: string, at: Date): Promise<void> {

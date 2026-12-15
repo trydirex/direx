@@ -2,7 +2,7 @@
 // What must hold before an email reaches a Person: who is sending, the emergency pause, who has
 // opted out, and the recorded basis for contacting someone.
 import { sql } from "drizzle-orm";
-import { bigint, check, foreignKey, index, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { bigint, check, date, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 import { actions, credentials, people, workspaces } from "./schema";
 
@@ -98,6 +98,8 @@ export const unsubscribeTokens = pgTable(
     workspaceId: uuid("workspace_id").notNull(),
     tokenHash: text("token_hash").notNull(),
     email: text("email").notNull(),
+    // The Mailbox the email went from, so an unsubscribe counts against it. Null on older tokens.
+    credentialId: uuid("credential_id"),
     createdAt: tz("created_at").notNull(),
   },
   (t) => [
@@ -329,5 +331,29 @@ export const holdHooks = pgTable(
     unique("hold_hooks_workspace_id_id_key").on(t.workspaceId, t.id),
     foreignKey({ name: "hold_hooks_workspace_fk", columns: [t.workspaceId], foreignColumns: [workspaces.workspaceId] }),
     foreignKey({ name: "hold_hooks_credential_fk", columns: [t.workspaceId, t.credentialId], foreignColumns: [credentials.workspaceId, credentials.id] }),
+  ],
+);
+
+// What a Mailbox's mail met each UTC day: counts only, never an address or a word of content. Each is
+// written in the same transaction as the event it counts, so a retry counts nothing twice. A spam
+// complaint never reaches a mailbox sender, so unsubscribes and opt-out replies stand in for one.
+export const reputationSignals = pgTable(
+  "reputation_signals",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    credentialId: uuid("credential_id").notNull(),
+    day: date("day").notNull(),
+    sent: integer("sent").notNull().default(0),
+    hardBounces: integer("hard_bounces").notNull().default(0),
+    unsubscribes: integer("unsubscribes").notNull().default(0),
+    optOutReplies: integer("optout_replies").notNull().default(0),
+    providerLimits: integer("provider_limits").notNull().default(0),
+    providerAbuse: integer("provider_abuse").notNull().default(0),
+    pauses: integer("pauses").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.credentialId, t.day] }),
+    foreignKey({ name: "reputation_signals_workspace_fk", columns: [t.workspaceId], foreignColumns: [workspaces.workspaceId] }),
+    foreignKey({ name: "reputation_signals_credential_fk", columns: [t.workspaceId, t.credentialId], foreignColumns: [credentials.workspaceId, credentials.id] }),
   ],
 );

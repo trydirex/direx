@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Every SQL statement of a Mailbox's daily reputation counts. Each count is added in the caller's
+// transaction, the one that records the event, so an event recorded once is counted once.
+import { reputationSignals } from "@direx/db/schema-outreach";
+import { and, eq, gte, sql } from "drizzle-orm";
+import type { OutreachTx } from "./repo";
+
+export type SignalKind = "sent" | "hardBounces" | "unsubscribes" | "optOutReplies" | "providerLimits" | "providerAbuse" | "pauses";
+export type Signals = Record<SignalKind, number>;
+
+const COLUMNS = {
+  sent: reputationSignals.sent,
+  hardBounces: reputationSignals.hardBounces,
+  unsubscribes: reputationSignals.unsubscribes,
+  optOutReplies: reputationSignals.optOutReplies,
+  providerLimits: reputationSignals.providerLimits,
+  providerAbuse: reputationSignals.providerAbuse,
+  pauses: reputationSignals.pauses,
+} as const;
+
+/** The UTC day an event falls on. */
+export const dayOf = (at: Date) => at.toISOString().slice(0, 10);
+
+/** Adds one to the Mailbox's count of this kind for the day of `at`. Its Workspace is the Mailbox's own. */
+export async function countSignal(tx: OutreachTx, credentialId: string, kind: SignalKind, at: Date): Promise<void> {
+  const column = COLUMNS[kind];
+  await tx.execute(sql`
+    insert into ${reputationSignals} (workspace_id, credential_id, day, ${sql.identifier(column.name)})
+    select c.workspace_id, c.id, ${dayOf(at)}::date, 1 from credentials c where c.id = ${credentialId}
+    on conflict (workspace_id, credential_id, day) do update set ${sql.identifier(column.name)} = ${reputationSignals}.${sql.identifier(column.name)} + 1`);
+}
+
+/** The Mailbox's counts added up from `fromDay` on, zero for a Mailbox with none. */
+export async function signalsSince(tx: OutreachTx, credentialId: string, fromDay: string): Promise<Signals> {
+  const sum = (c: (typeof COLUMNS)[SignalKind]) => sql<number>`coalesce(sum(${c}), 0)::int`;
+  const [row] = await tx
+    .select(Object.fromEntries(Object.entries(COLUMNS).map(([k, c]) => [k, sum(c)])) as Record<SignalKind, ReturnType<typeof sum>>)
+    .from(reputationSignals)
+    .where(and(eq(reputationSignals.credentialId, credentialId), gte(reputationSignals.day, fromDay)));
+  return row as Signals;
+}

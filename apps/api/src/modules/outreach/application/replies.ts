@@ -10,7 +10,7 @@ import { failureOf } from "../../plugins/index";
 import { isOwnProbe, sendJobInTx, sentByCorrelation, sentTo, type Ledger } from "../../ledger";
 import { emailsOfGroup, normaliseKey, personIdWithEmail } from "../../people";
 import { inWorkspace, insertSignal, lockSignal, overdueReadBacks, readSignal, settleSignal, suppress, type NewSignal, type OutreachTx, type Signal } from "../adapters/repo";
-import { countSignal } from "../adapters/reputation";
+import { countSignal, sendingMailbox } from "../adapters/reputation";
 import { isHardBounce, isPermanentFailure, statusOf } from "../domain/dsn";
 import { readOptOut } from "../domain/optout";
 import { autoSubject, autoSubmitted, settleByRules } from "../domain/reply-rules";
@@ -47,11 +47,16 @@ function senderOf(from: string): string | null {
 /** The Message-IDs named in headers such as In-Reply-To and References. */
 export const messageIds = (...headers: string[]) => headers.flatMap((h) => h.match(/<[^<>\s]+>/g) ?? []);
 
-/** A reply settled as an opt-out, once: it stops every address of the Person, and counts against the Mailbox it came to. */
-async function suppressAll(tx: OutreachTx, s: Pick<Signal, "workspaceId" | "credentialId" | "senderEmail" | "personId">, at: Date) {
+/**
+ * A reply settled as an opt-out, once: it stops every address of the Person, and counts against the
+ * Mailbox that sent the email it answers, which can be another than the one it came to. A reply
+ * matching no send counts against the Mailbox it came to.
+ */
+async function suppressAll(tx: OutreachTx, s: Pick<Signal, "workspaceId" | "credentialId" | "senderEmail" | "personId" | "actionId">, at: Date) {
   const group = s.personId ? await emailsOfGroup(tx, s.personId) : [];
   for (const email of new Set([s.senderEmail, ...group])) await suppress(tx, s.workspaceId, email, "reply", at);
-  if (s.credentialId) await countSignal(tx, s.credentialId, "optOutReplies", at);
+  const mailbox = (s.actionId && (await sendingMailbox(tx, s.actionId))) || s.credentialId;
+  if (mailbox) await countSignal(tx, mailbox, "optOutReplies", at);
 }
 
 /** The Person behind a message a human wrote: not a bounce or an auto-reply. Null for anyone else. */

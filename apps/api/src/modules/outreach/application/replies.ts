@@ -10,6 +10,7 @@ import { failureOf } from "../../plugins/index";
 import { isOwnProbe, sendJobInTx, sentByCorrelation, sentTo, type Ledger } from "../../ledger";
 import { emailsOfGroup, normaliseKey, personIdWithEmail } from "../../people";
 import { inWorkspace, insertSignal, lockSignal, overdueReadBacks, readSignal, settleSignal, suppress, type NewSignal, type OutreachTx, type Signal } from "../adapters/repo";
+import { countSignal } from "../adapters/reputation";
 import { isHardBounce, isPermanentFailure, statusOf } from "../domain/dsn";
 import { readOptOut } from "../domain/optout";
 import { autoSubject, autoSubmitted, settleByRules } from "../domain/reply-rules";
@@ -46,9 +47,11 @@ function senderOf(from: string): string | null {
 /** The Message-IDs named in headers such as In-Reply-To and References. */
 export const messageIds = (...headers: string[]) => headers.flatMap((h) => h.match(/<[^<>\s]+>/g) ?? []);
 
-async function suppressAll(tx: OutreachTx, s: Pick<Signal, "workspaceId" | "senderEmail" | "personId">, at: Date) {
+/** A reply settled as an opt-out, once: it stops every address of the Person, and counts against the Mailbox it came to. */
+async function suppressAll(tx: OutreachTx, s: Pick<Signal, "workspaceId" | "credentialId" | "senderEmail" | "personId">, at: Date) {
   const group = s.personId ? await emailsOfGroup(tx, s.personId) : [];
   for (const email of new Set([s.senderEmail, ...group])) await suppress(tx, s.workspaceId, email, "reply", at);
+  if (s.credentialId) await countSignal(tx, s.credentialId, "optOutReplies", at);
 }
 
 /** The Person behind a message a human wrote: not a bounce or an auto-reply. Null for anyone else. */
@@ -97,8 +100,11 @@ export function createReplies(deps: RepliesDeps) {
       // matching within the receiving Mailbox; the notice's own Message-ID is not the send's.
       const sent = await sentTo(tx, email, e.credentialId);
       if (!sent) continue;
-      if (await record(tx, { workspaceId: e.workspaceId, credentialId: e.credentialId, eventId: `${e.eventId}:${email}`, senderEmail: email, personId: sent.personId, actionId: sent.actionId, kind: "bounce", status: "recorded", bounceStatus: status, receivedAt: at })) recorded = true;
+      const signal = await record(tx, { workspaceId: e.workspaceId, credentialId: e.credentialId, eventId: `${e.eventId}:${email}`, senderEmail: email, personId: sent.personId, actionId: sent.actionId, kind: "bounce", status: "recorded", bounceStatus: status, receivedAt: at });
+      if (signal) recorded = true;
       if (isHardBounce(status)) await suppress(tx, e.workspaceId, email, "hard_bounce", at);
+      // Once per notice and address, however often the notice is read.
+      if (signal && isHardBounce(status) && e.credentialId) await countSignal(tx, e.credentialId, "hardBounces", at);
     }
     // A notice comes back to the Mailbox that sent the email.
     if (recorded && e.credentialId) await pauseOnBounces(tx, e.credentialId, at);

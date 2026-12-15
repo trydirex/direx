@@ -168,18 +168,23 @@ test("mail from a stranger outside our threads leaves nothing behind", async () 
   expect(await suppressed(stranger)).toBeUndefined();
 });
 
+/** The Mailbox's reputation counts so far, all days. */
+const counts = async () => (await q("select coalesce(sum(hard_bounces), 0)::int as bounces, coalesce(sum(optout_replies), 0)::int as optouts from reputation_signals where credential_id = $1", [credentialId]))[0] as { bounces: number; optouts: number };
+
 test("a Person asking to stop is suppressed at once, and their approved send is blocked with no provider call", async () => {
   const { personId, to } = await addPerson();
   const actionId = await approved(personId);
+  const before = await counts();
   fake.deliver({ from: `Kim <${to}>`, subject: "Re: Hello", text: "Please remove me" });
   await poll();
+  expect(await counts()).toEqual({ ...before, optouts: before.optouts + 1 });
   const [signal] = await signals(to);
   expect(signal).toMatchObject({ status: "opted_out", decided_by: "rule", quote: "Please remove me", text: null });
   expect(await suppressed(to)).toBe("reply");
-  const before = fake.sent.length;
+  const sent = fake.sent.length;
   await ledger.run(W, actionId);
   expect(await stateOf(actionId)).toMatchObject({ state: "blocked", blockReason: "suppressed" });
-  expect(fake.sent).toHaveLength(before);
+  expect(fake.sent).toHaveLength(sent);
 });
 
 test("a friendly reply over our quoted footer isn't an opt-out", async () => {
@@ -272,10 +277,13 @@ test("a hard bounce stops that address with its own reason; a sender block and a
   clock.at = new Date(clock.at.getTime() + 4 * 24 * 60 * 60 * 1000);
   const next = await approved(hard.personId);
   const stranger = newEmail();
+  const before = await counts();
   fake.deliver(notice(hard.to, "5.1.1"));
   fake.deliver(notice(blocked.to, "5.7.1"));
   fake.deliver(notice(stranger, "5.1.1"));
   await poll();
+  // Only the hard bounce of an address the Mailbox really sent to counts.
+  expect(await counts()).toEqual({ ...before, bounces: before.bounces + 1 });
   expect(await suppressed(hard.to)).toBe("hard_bounce");
   expect(await suppressed(blocked.to)).toBeUndefined();
   expect(await suppressed(stranger)).toBeUndefined();

@@ -16,4 +16,4 @@ export { CHANNELS as OUTSIDE_CHANNELS, createOutsideTouches, type OutsideTouches
 export { createHeaderCheck, finishHeaderCheck, isProbeCapability, probeRecipient, probeWordingVersion, PROBE_WORDING_VERSION, type ProbeFor } from "./application/header-check";
 export { OPTOUT_PROMPT, optOutEval } from "./application/optout-model";
 export { createReplyDesk, mailMembers, replyDeskKind } from "./application/reply-desk";
-export { isPublicHttps, optOutFooter } from "./domain/footer";
+export { isPublicHttps, optOutFooter, unsubscribeBaseFrom } from "./domain/footer";

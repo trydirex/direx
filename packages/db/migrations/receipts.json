@@ -717,7 +717,19 @@
       "sha256": "a8deca9b8e4631c9ecf30badfae249e33838a7928263876037f42eabda37f8d6",
       "description": "Persist a handover's selected address IDs before verification so a deferred batch can resume."
     },
-    "0175_org_owner_lock.sql": {
+    "0175_credential_app.sql": {
+      "sha256": "0f8ca8f3530f30ce7172d62d9bb24a854178ed82c22b06539f6a646aaf2d0a61",
+      "description": "Adds nullable app_owner and app_client_id to credentials, naming the OAuth app that issued each oauth2 grant so its refresh and revoke use that app; no backfill"
+    },
+    "0176_mailbox_domain_auth.sql": {
+      "sha256": "89878e5dd244d79c29e967c0c760f16250fb2b920371bb0ff1f4b57004b57261",
+      "description": "A Mailbox's last domain answer: domain_authenticated and domain_checked_at on credentials, both empty until DNS is first read"
+    },
+    "0177_reputation_signals.sql": {
+      "sha256": "1b5679426b2a7ca1ad1aa8c8224864e71d9220cc2d30f50a579eaa1c098ad373",
+      "description": "reputation_signals (Direx Cloud C-4): one row of counts per Mailbox per UTC day under forced RLS, swept after 13 months by system.sweep_reputation_signals, which a day index keeps cheap; and unsubscribe_tokens.credential_id, the Mailbox a token's email went from, empty on older tokens"
+    },
+    "0178_org_owner_lock.sql": {
       "sha256": "a8510a366e9865ed82cff0de61c0dd2f80349f35cd3d882aa3a3c475fd3ad73f",
       "description": "Add system.lock_org_standing, which takes the row lock, shared, of each live Workspace a user owns in an Organization, then reads their standing there again, so adding a Workspace checks the caller is still an Owner in the inserting transaction"
     }

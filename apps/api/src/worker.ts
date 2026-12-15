@@ -20,15 +20,15 @@ import { BRIEF_OUTPUT_KEY, briefSink, createPageReader, seoDefinitions, seoKinds
 import { COMPARISON_OUTPUT_KEY, competitorDefinitions, competitorKinds, createLabels, createMoves, LABELS_OUTPUT_KEY, POST_OUTPUT_KEY } from "./modules/competitors/index";
 import { newsletterAfterSend, newsletterKinds, newsletterWeekly } from "./modules/newsletter/index";
 import { createStandingRules, ruleStillCovers, standingRuleKinds, suspendForAgent, suspendOnProviderLimit, suspendOnStale } from "./modules/standing-rules/index";
-import { connectedMailboxes, createReplies, createReplyDesk, mailMembers, replyDeskKind, finishHeaderCheck, humanReply, isProbeCapability, mailFrom, newsletterSync, optOutReviewKind, outreachFloors, pauseOnProviderAbuse, probeRecipient, slowOnSendingLimit, sweepRamps, probeWordingVersion, recordSentMail, sendingPaused, type Outreach, type ProbeFor, type SendFor } from "./modules/outreach/index";
+import { connectedMailboxes, countMailboxSend, createMailboxDomains, createReplies, createReplyDesk, mailMembers, replyDeskKind, finishHeaderCheck, humanReply, isProbeCapability, mailFrom, newsletterSync, optOutReviewKind, outreachFloors, pauseOnProviderAbuse, probeRecipient, slowOnSendingLimit, sweepRamps, probeWordingVersion, recordSentMail, requireDomainAuthFromEnv, sendingPaused, type Outreach, type ProbeFor, type SendFor } from "./modules/outreach/index";
 import { planDefinitions, planKinds, planSinks } from "./modules/plans/index";
 import { createLedger, type SigningKeys } from "./modules/ledger/index";
 import { accountHealthCheck, pauseOnAccountLimit, postAppearance, postLimitCheck, previewOf, socialCapacity, socialKinds } from "./modules/social/index";
 import { companyReviews, createCompanyReader, createHandovers, createRuns, createVerifier, NAMES_OUTPUT_KEY, namesEnded, namesSink, prospectingDefinitions, prospectKinds, TERMS_OUTPUT_KEY, termsSink, verifyThrough, workCompanyReads, workCompanyVerifies, workHandovers, type StartNames, type VerifyAddress, type VerifyQuery } from "./modules/prospecting/index";
 import { deploymentFromEnv, modelSignInKind, modelsFromEnv, routesFor, sandboxStatus, signInNeeds, workHoldWatch, type Models } from "./modules/models/index";
 import { confinedSpawn, docsProviders, EMAIL_RECEIVED, installGate, listenForInstalls, listInstalled, loadPlugins, MAIL_SENT, mailboxRepliesRead, newsletterLists, webhookVerifier, type Plugins } from "./modules/plugins/index";
-import { mailboxDayCheck, timeZoneOf, touchCheck } from "./modules/schedule/index";
-import { noDiscovery, type Discovery } from "./modules/extensions/index";
+import { mailboxDayCheck, rulesAllowed, sendingLimits, timeZoneOf, touchCheck } from "./modules/schedule/index";
+import { noDiscovery, noSendingPolicy, type Discovery, type SendingPolicy } from "./modules/extensions/index";
 import type { NextSteps } from "./modules/next-steps/index";
 import { createCoreReads, type StartSources } from "./modules/core-reads/index";
 import { askAgent, askKinds, askStartJob, askStartKinds, createAsk, workAskStarts } from "./modules/ask/index";
@@ -123,7 +123,7 @@ export type FeaturePorts = { exports: () => Pick<Exports, "work">; socialSweep: 
 /** Every feature port by name, so a caller that types its way past one still fails at composition. */
 const FEATURE_PORTS: Record<keyof FeaturePorts, true> = { exports: true, socialSweep: true, outreach: true, posts: true, campaigns: true, seoBriefs: true, competitorsWeekly: true, media: true, planMeasures: true, clipStepDone: true, nextSteps: true, askStarts: true, startSources: true };
 /** The feature ports, plus what a test replaces: plugins, keys, the vault and mailer. Discovery is an extension and defaults to the one that refuses. */
-export type WorkerOptions = FeaturePorts & { effects?: Record<string, EffectCapability>; vault?: Vault; signingKeys?: SigningKeys; mailer?: Mailer; discovery?: Discovery; pluginSources?: ReturnType<typeof firstPartyPlugins>; role?: Role };
+export type WorkerOptions = FeaturePorts & { effects?: Record<string, EffectCapability>; vault?: Vault; signingKeys?: SigningKeys; mailer?: Mailer; discovery?: Discovery; sendingPolicy?: SendingPolicy; pluginSources?: ReturnType<typeof firstPartyPlugins>; role?: Role };
 
 /** Builds every module the worker side runs. Nothing here connects, works a queue or schedules. */
 export async function compose(opts: WorkerOptions) {
@@ -193,12 +193,16 @@ export async function compose(opts: WorkerOptions) {
   const repliesRead = plugins ? mailboxRepliesRead(plugins, { now, withinMs: REPLIES_READ_WITHIN_MS }) : async () => true;
   // Safety results ship with the code, so they are read once; a new release reads them again.
   const agentGate = agentWrittenGate(deploymentFromEnv());
+  // An operator's package may limit an Organization's sending; with none, nothing changes.
+  const limits = sendingLimits(opts.sendingPolicy ?? noSendingPolicy);
+  // Read once: a deployment that requires an authenticated domain for cold mail says so at boot.
+  const requireDomainAuth = requireDomainAuthFromEnv();
   const ledger = createLedger({
     boss,
     signingKeys,
     effects,
     now,
-    checks: [workspaceLive(), outreachFloors(repliesRead, now, opts.vault && suppressionHasher(opts.vault)), campaignCheck(), ...(plugins ? [postLimitCheck({ plugins: () => plugins, networks: socialNetworks, now })] : []), accountHealthCheck({ now }), ruleStillCovers({ port: campaignRulePort, now, mayGrant: mayGrantRules, gateOpen: () => agentGate.offered }), approverMayApprove(actionPermission), placementGranted(deploymentFromEnv), placementSendCheck(now), docWriteCurrent, probeRecipient, touchCheck({ effects, now }), mailboxDayCheck({ now }), credentialReady],
+    checks: [workspaceLive(), outreachFloors(repliesRead, now, opts.vault && suppressionHasher(opts.vault), { requireDomainAuth }), campaignCheck(), ...(plugins ? [postLimitCheck({ plugins: () => plugins, networks: socialNetworks, now })] : []), accountHealthCheck({ now }), ruleStillCovers({ port: campaignRulePort, now, mayGrant: mayGrantRules, gateOpen: () => agentGate.offered, rulesAllowed: rulesAllowed(limits) }), approverMayApprove(actionPermission), placementGranted(deploymentFromEnv), placementSendCheck(now), docWriteCurrent, probeRecipient, touchCheck({ effects, now }), mailboxDayCheck({ now }), credentialReady],
     resolvers: { credential: credentialLabel, fact: factVersion, template: templateVersion, step_output: stepOutputVersion, capability: async (_tx, id) => plugins?.capabilityVersion(id) ?? null, wording: probeWordingVersion, placement_grant: placementGrantVersion, placement_content_test: contentTestVersion, doc_write_grant: docWriteGrantVersion },
     onRuleStale: suspendOnStale({ now }),
     onProviderLimit: suspendOnProviderLimit({ now }),
@@ -208,6 +212,7 @@ export async function compose(opts: WorkerOptions) {
       await slowOnSendingLimit({ now })(tx, action, limit);
       await stopOnAccountLimit(now)(tx, action, limit);
     },
+    onSent: countMailboxSend({ now }),
     // items is built after the ledger; the hook only runs once dispatch has started.
     onKeysLost: (tx, workspaceId) => items.openKeysLostIn(tx, workspaceId).then(() => undefined),
     onLateChanged: (tx, workspaceId) => items.refreshLateIn(tx, workspaceId),
@@ -353,7 +358,10 @@ export async function compose(opts: WorkerOptions) {
     const finishCheck = opts.vault
       ? finishHeaderCheck({ ledger: () => ledger, probeFor: probeForCredential(plugins, opts.vault), query: (ws, capability, input, credentialId) => plugins.query(ws, capability, input, credentialId), now })
       : undefined;
+    const mailboxDomains = createMailboxDomains({ now });
     later(() => boss.work(MAILBOX_POLLS, async () => {
+      // Domain reads run beside the loop, so a slow DNS answer for one Mailbox holds up no other.
+      const domainReads: Promise<void>[] = [];
       for (const m of await connectedMailboxes(plugins.mailboxConnections())) {
         await finishCheck?.(m.workspaceId, m.credentialId);
         const provider = plugins.mailboxFor(m.connection);
@@ -365,9 +373,12 @@ export async function compose(opts: WorkerOptions) {
         await ledger.resumeHeldBy(m.workspaceId, "replies_not_read", { system: "outreach" }, async (_tx, held) => held.credentialId === m.credentialId);
         // Unpausing frees what the pause held, within a minute.
         await ledger.resumeHeldBy(m.workspaceId, "workspace_paused", { system: "outreach" }, async (tx) => !(await sendingPaused(tx)));
+        // Its domain is read again daily, and cold mail held for it goes once it passes, or once the requirement is off.
+        domainReads.push(mailboxDomains.refresh(m.workspaceId, m.credentialId, ledger, requireDomainAuth).catch((e: unknown) => console.error("outreach: domain refresh failed", m.credentialId, e)));
         // A cold email held at dispatch for a newsletter subscriber goes back to a person within a minute.
         await opts.outreach().askAgainForSubscribers(m.workspaceId);
       }
+      await Promise.all(domainReads);
     }));
   }
   let models: Models | undefined;

@@ -13,9 +13,11 @@ const effects: Record<string, EffectCapability> = {};
 const checks: Check[] = [];
 const versions: Record<string, string> = { f1: "1", f2: "1" };
 const steps: { onClaim?: () => Promise<void> } = {};
+const wentOut: string[] = [];
 const { ledger, clock } = await testLedger({
   effects,
   checks,
+  onSent: async (_tx, a) => void wentOut.push(a.id),
   resolvers: { fact: async (_tx, id) => versions[id] ?? null },
   executeTimeoutMs: 200,
   onStep: async (step) => {
@@ -202,8 +204,11 @@ test("a link confirmed by reconcile is kept", async () => {
   await ledger.run(W, id);
   // Due by the ledger's clock, not the database's, which moves on in real time.
   await sql("update actions set next_attempt_at = $2 where id = $1", [id, new Date(clock.at.getTime() - 60 * 60 * 1000)], "owner");
+  expect(wentOut).not.toContain(id);
   await ledger.run(W, id);
   expect(await ledger.getAction(W, id)).toMatchObject({ state: "sent", result: { url: "https://example.com/p/reconciled" } });
+  // The reconcile that found it sent tells the hook, once.
+  expect(wentOut.filter((x) => x === id)).toEqual([id]);
 });
 
 test("an effect that declares a longer timeout may take it, and one that doesn't still times out", async () => {

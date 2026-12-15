@@ -31,8 +31,10 @@ export async function saveSettings(tx: WorkspaceTx, workspaceId: string, set: Pa
   return row!;
 }
 
-export async function suppress(tx: WorkspaceTx, workspaceId: string, email: string, reason: "unsubscribe" | "manual" | "reply" | "hard_bounce", now: Date) {
-  await tx.insert(suppressions).values({ workspaceId, email, reason, createdAt: now }).onConflictDoNothing();
+/** Whether the address was newly suppressed; one already suppressed, for any reason, stays as it was. */
+export async function suppress(tx: WorkspaceTx, workspaceId: string, email: string, reason: "unsubscribe" | "manual" | "reply" | "hard_bounce", now: Date): Promise<boolean> {
+  const rows = await tx.insert(suppressions).values({ workspaceId, email, reason, createdAt: now }).onConflictDoNothing().returning({ email: suppressions.email });
+  return rows.length > 0;
 }
 
 export type SubscriberState = "subscribed" | "unsubscribed" | "bounced" | "complained" | "other";
@@ -103,13 +105,15 @@ export async function suppressedAmong(tx: WorkspaceTx, emails: string[]): Promis
   return rows.map((r) => r.email);
 }
 
-export async function insertToken(tx: WorkspaceTx, workspaceId: string, tokenHash: string, email: string, now: Date) {
-  await tx.insert(unsubscribeTokens).values({ workspaceId, tokenHash, email, createdAt: now });
+/** `credentialId` is the Mailbox the email goes from, so an unsubscribe counts against it. */
+export async function insertToken(tx: WorkspaceTx, workspaceId: string, tokenHash: string, email: string, credentialId: string, now: Date) {
+  await tx.insert(unsubscribeTokens).values({ workspaceId, tokenHash, email, credentialId, createdAt: now });
 }
 
-export async function emailForToken(tx: WorkspaceTx, tokenHash: string): Promise<string | null> {
-  const [row] = await tx.select({ email: unsubscribeTokens.email }).from(unsubscribeTokens).where(eq(unsubscribeTokens.tokenHash, tokenHash));
-  return row?.email ?? null;
+/** The address a token unsubscribes and the Mailbox its email went from, null on a token from before that was kept. */
+export async function tokenOf(tx: WorkspaceTx, tokenHash: string): Promise<{ email: string; credentialId: string | null } | null> {
+  const [row] = await tx.select({ email: unsubscribeTokens.email, credentialId: unsubscribeTokens.credentialId }).from(unsubscribeTokens).where(eq(unsubscribeTokens.tokenHash, tokenHash));
+  return row ?? null;
 }
 
 export async function saveEligibility(tx: WorkspaceTx, row: typeof personEligibility.$inferInsert & { recordedAt: Date }, preserveActiveConsent?: boolean) {

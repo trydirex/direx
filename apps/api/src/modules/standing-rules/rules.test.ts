@@ -15,7 +15,7 @@ import { TEST_SECRET, testIdentity, testLedger } from "../outreach/fixtures/supp
 import { createOutreach, outreachFloors } from "../outreach/index";
 import { createPlans, planKinds, type PlanBody } from "../plans/index";
 import { loadPlugins } from "../plugins/index";
-import { touchCheck } from "../schedule/index";
+import { rulesAllowed, sendingLimits, touchCheck } from "../schedule/index";
 import { createStandingRules, OFFER_KIND, ruleStillCovers, standingRuleKinds, standingRuleRoutes, suspendForAgent, suspendOnProviderLimit, suspendOnStale } from "./index";
 import { inWorkspace } from "./adapters/repo";
 import { passMailboxCheck } from "../outreach/fixtures/support";
@@ -34,10 +34,14 @@ const plugins = loadPlugins({
 const CAPABILITY = plugins.capabilityVersion(SEND)!;
 let capabilityNow = CAPABILITY;
 let afterClaim: (() => Promise<void>) | null = null;
+// A sending policy a test can turn against standing rules, recording what it was asked about.
+let policyAllowsRules = true;
+const asked: { orgId: string; workspaceId: string }[] = [];
+const policy = sendingLimits({ limits: async (ctx) => (asked.push(ctx), policyAllowsRules ? null : { orgDailyCeiling: null, standingRulesAllowed: false }) });
 const { clock, ledger } = await testLedger({
   effects: plugins.effects,
   resolvers: { credential: credentialLabel, fact: factVersion, template: templateVersion, capability: async () => capabilityNow },
-  checks: [workspaceLive(), outreachFloors(async () => true), campaignCheck(), ruleStillCovers({ port: campaignRulePort, now: () => clock.at, mayGrant: mayGrantRules }), approverMayApprove(), touchCheck({ effects: plugins.effects, now: () => clock.at }), credentialReady],
+  checks: [workspaceLive(), outreachFloors(async () => true), campaignCheck(), ruleStillCovers({ port: campaignRulePort, now: () => clock.at, mayGrant: mayGrantRules, rulesAllowed: rulesAllowed(policy) }), approverMayApprove(), touchCheck({ effects: plugins.effects, now: () => clock.at }), credentialReady],
   now: () => clock.at,
   onRuleStale: suspendOnStale({ now: () => clock.at }),
   onProviderLimit: suspendOnProviderLimit({ now: () => clock.at }),
@@ -505,3 +509,30 @@ test("a provider's sending-limit refusal doesn't suspend a template rule, whose 
   expect(await runAtSlot(await actionOf(waiting!))).toBe(0);
   expect((await q("select status from standing_rules where id = $1", [rule.id]))[0].status).toBe("active");
 });
+
+// At dispatch, the policy turns only after the claim passed (and the record of what it was asked is cleared), so the check before sending must ask again.
+for (const phase of ["claim", "dispatch"] as const) {
+  test(`at ${phase}: a sending policy that allows no standing rules holds what a rule approved for a person, and asks about the Organization`, async () => {
+    const { id } = await step();
+    await addPeople(id, 1);
+    const [waiting] = await make(id);
+    await grant(id);
+    expect(await stateOf(waiting!)).toBe("scheduled");
+    const action = await actionOf(waiting!);
+    if (phase === "claim") policyAllowsRules = false;
+    else
+      afterClaim = async () => {
+        afterClaim = null;
+        asked.length = 0;
+        policyAllowsRules = false;
+      };
+    try {
+      expect(await runAtSlot(action)).toBe(0);
+      expect(await ledger.getAction(W, action)).toMatchObject({ state: "held", holdReason: "rule_needs_review" });
+      expect(asked.at(-1)).toEqual({ orgId: (await q("select org_id from workspaces where id = $1", [W]))[0].org_id, workspaceId: W });
+    } finally {
+      afterClaim = null;
+      policyAllowsRules = true;
+    }
+  });
+}

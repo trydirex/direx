@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   newsletter_subscriber: "this Person is on your newsletter list",
   mailbox_unchecked: "this Mailbox hasn't passed its unsubscribe check",
   mailbox_replies_only: "this Mailbox's provider changes unsubscribe links",
+  domain_unauthenticated: "this Mailbox's domain doesn't pass SPF and DMARC yet",
   probe_recipient: "a Mailbox check can only go to the Mailbox itself",
   in_conversation: "you're already talking to this Person",
   may_be_talking: "you may already be talking to this Person",

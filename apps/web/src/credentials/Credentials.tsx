@@ -19,6 +19,8 @@ import { toast } from "@/components/toast";
 import { SignIn } from "../identity/SignIn";
 import { MailboxPace, WorkspaceZone } from "./MailboxPace";
 import { MailboxDomain } from "./MailboxDomain";
+import { MailboxRamp } from "./MailboxRamp";
+import { MailboxHealth } from "./MailboxHealth";
 import { MailboxPause } from "./MailboxPause";
 import { mayApprove } from "../items/actions";
 import { momentWords } from "../campaigns/actions";
@@ -262,7 +264,9 @@ export function Credentials(p: { workspace: S["MyWorkspace"]; me: string; tab?: 
                         pace={
                         <>
                           <MailboxPace workspaceId={workspace.id} credentialId={c.id} name={c.name} mayEdit={mayConnect && (c.ownerUserId === me || manage)} />
+                          <MailboxRamp workspaceId={workspace.id} credentialId={c.id} name={c.name} mayEdit={mayConnect} />
                           <MailboxPause workspaceId={workspace.id} credentialId={c.id} name={c.name} mayPause={mayConnect} mayResume={mayApprove(workspace.role)} />
+                          <MailboxHealth workspaceId={workspace.id} credentialId={c.id} />
                           <MailboxDomain workspaceId={workspace.id} credentialId={c.id} />
                           <PlacementJoin workspaceId={workspace.id} credentialId={c.id} name={c.name} me={me} />
                           <Placement workspaceId={workspace.id} credentialId={c.id} name={c.name} />

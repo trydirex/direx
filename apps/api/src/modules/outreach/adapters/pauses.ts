@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Every SQL statement of a Mailbox's pause and ramp, which live in credential columns beside its pace.
+// Every SQL statement of a Mailbox's pause and ramp, which live in credential columns beside its pace,
+// and of its last domain answer beside them.
 import { actions, credentials } from "@direx/db/schema";
-import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
-import { RAMP_FLOOR, type RampState } from "../domain/ramp";
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { RAMP_ESTABLISHED, RAMP_FLOOR, type RampState } from "../domain/ramp";
 import type { OutreachTx } from "./repo";
 
 export type PauseReason = "bounces" | "provider_abuse" | "person";
@@ -27,16 +28,32 @@ export async function latestSends(tx: OutreachTx, credentialId: string, since: D
     .limit(limit);
 }
 
-/** Pauses a Mailbox that isn't paused yet. */
-export async function setPause(tx: OutreachTx, credentialId: string, p: { reason: PauseReason; by: string | null; at: Date; resumedAt?: Date | null }): Promise<void> {
-  await tx
+/** Pauses a Mailbox that isn't paused yet. Whether it did. */
+export async function setPause(tx: OutreachTx, credentialId: string, p: { reason: PauseReason; by: string | null; at: Date; resumedAt?: Date | null }): Promise<boolean> {
+  const rows = await tx
     .update(credentials)
     .set({ pausedAt: p.at, pauseReason: p.reason, pausedBy: p.by })
-    .where(and(live(credentialId), isNull(credentials.pausedAt), p.resumedAt === undefined ? undefined : p.resumedAt === null ? isNull(credentials.resumedAt) : eq(credentials.resumedAt, p.resumedAt)));
+    .where(and(live(credentialId), isNull(credentials.pausedAt), p.resumedAt === undefined ? undefined : p.resumedAt === null ? isNull(credentials.resumedAt) : eq(credentials.resumedAt, p.resumedAt)))
+    .returning({ id: credentials.id });
+  return rows.length > 0;
 }
 
 export async function clearPause(tx: OutreachTx, credentialId: string, at: Date): Promise<void> {
   await tx.update(credentials).set({ pausedAt: null, pauseReason: null, pausedBy: null, resumedAt: at }).where(live(credentialId));
+}
+
+/** What DNS last said about the Mailbox's domain, and when; both null until first read or when there is no such Mailbox. */
+export async function domainAuthOf(tx: OutreachTx, credentialId: string): Promise<{ authenticated: boolean | null; checkedAt: Date | null }> {
+  const [row] = await tx.select({ authenticated: credentials.domainAuthenticated, checkedAt: credentials.domainCheckedAt }).from(credentials).where(live(credentialId));
+  return row ?? { authenticated: null, checkedAt: null };
+}
+
+/** Keeps an answer read at `at` unless one read later is already stored. */
+export async function setDomainAuth(tx: OutreachTx, credentialId: string, authenticated: boolean, at: Date): Promise<void> {
+  await tx
+    .update(credentials)
+    .set({ domainAuthenticated: authenticated, domainCheckedAt: at })
+    .where(and(live(credentialId), or(isNull(credentials.domainCheckedAt), lte(credentials.domainCheckedAt, at))));
 }
 
 /** Every paused Mailbox in the Workspace. */
@@ -84,4 +101,24 @@ export async function rampOf(tx: OutreachTx, credentialId: string): Promise<Ramp
 /** Sets a Mailbox's ramp and starts its clean days again. */
 export async function setRamp(tx: OutreachTx, credentialId: string, ramp: number, at: Date): Promise<void> {
   await tx.update(credentials).set({ rampLimit: ramp, rampCleanSince: at }).where(and(live(credentialId), isNotNull(credentials.rampLimit)));
+}
+
+// Whether the Mailbox has ever dispatched an email. Every warning that halves a ramp comes from one, so
+// a ramp back at the floor after warnings can't be started higher again.
+const neverSent = sql<boolean>`not exists (select 1 from actions a where a.credential_id = "credentials"."id" and a.capability like '%/email.send' and a.first_dispatched_at is not null)`;
+
+/** A Mailbox's ramp beside its daily limit, or undefined when there is no such Mailbox. A null ramp is none. */
+export async function rampLine(tx: OutreachTx, credentialId: string): Promise<{ ramp: number | null; dailyLimit: number; paused: boolean; neverSent: boolean } | undefined> {
+  const [row] = await tx.select({ ramp: credentials.rampLimit, dailyLimit: credentials.dailyLimit, pausedAt: credentials.pausedAt, neverSent }).from(credentials).where(live(credentialId));
+  return row && { ramp: row.ramp, dailyLimit: row.dailyLimit, paused: !!row.pausedAt, neverSent: row.neverSent };
+}
+
+/** Starts a Mailbox still at the floor, not paused and before its first email, at the established ramp. Whether it did. */
+export async function establishRamp(tx: OutreachTx, credentialId: string, at: Date): Promise<boolean> {
+  const rows = await tx
+    .update(credentials)
+    .set({ rampLimit: RAMP_ESTABLISHED, rampCleanSince: at })
+    .where(and(live(credentialId), eq(credentials.rampLimit, RAMP_FLOOR), isNull(credentials.pausedAt), neverSent))
+    .returning({ id: credentials.id });
+  return rows.length > 0;
 }

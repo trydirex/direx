@@ -555,11 +555,22 @@ export const credentials = pgTable(
     // Mailbox, every one connected before the ramp, which sends up to its daily limit.
     rampLimit: integer("ramp_limit").default(20),
     rampCleanSince: tz("ramp_clean_since").defaultNow(),
+    // The OAuth app that issued an oauth2 grant: its owner and client id, since a refresh token works
+    // only with that app. Null for any other credential, and for grants made before these were kept.
+    // Columns, not meta: meta feeds the header check's settings hash.
+    appOwner: text("app_owner"),
+    appClientId: text("app_client_id"),
+    // What DNS last said about the domain a Mailbox sends from: whether its SPF names the Mailbox's
+    // provider and it has a DMARC record. Null until read; a lookup that fails keeps the last answer.
+    domainAuthenticated: boolean("domain_authenticated"),
+    domainCheckedAt: tz("domain_checked_at"),
   },
   (t) => [
     unique("credentials_workspace_id_id_key").on(t.workspaceId, t.id),
+    check("credentials_app_check", sql`(${t.appOwner} is null) = (${t.appClientId} is null) and ${t.appOwner} in ('workspace', 'platform', 'deployment', 'sign_in')`),
     check("credentials_daily_limit_check", sql`${t.dailyLimit} between 1 and 500`),
     check("credentials_pause_check", sql`(${t.pausedAt} is null) = (${t.pauseReason} is null) and ${t.pauseReason} in ('bounces', 'provider_abuse', 'person')`),
+    check("credentials_domain_check", sql`(${t.domainAuthenticated} is null) = (${t.domainCheckedAt} is null)`),
     check("credentials_ramp_check", sql`(${t.rampLimit} is null) = (${t.rampCleanSince} is null) and (${t.rampLimit} is null or ${t.rampLimit} between 1 and 500)`),
     check("credentials_send_hours_check", sql`0 <= ${t.sendFrom} and ${t.sendFrom} < ${t.sendUntil} and ${t.sendUntil} <= 1440`),
     foreignKey({

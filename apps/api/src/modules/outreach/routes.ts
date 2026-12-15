@@ -9,7 +9,7 @@ import { mailboxChecks } from "./application/header-check";
 import { HOOK_MAX_BYTES, type HoldHooks } from "./application/hold-hooks";
 import type { Holds } from "./application/holds";
 import { createMailboxDomains, type MailboxDomains } from "./application/domain-report";
-import type { MailboxPauses } from "./application/mailboxes";
+import { HEALTH_DAYS, type MailboxPauses } from "./application/mailboxes";
 import { CHANNELS, type OutsideTouches } from "./application/outside-touches";
 import { authenticated } from "./domain/domain-report";
 import { BASES, CONFIDENCES, ENTITY_TYPES, WARNINGS } from "./domain/eligibility";
@@ -291,7 +291,7 @@ const DomainReport = z
     domain: z.string(),
     consumer: z.boolean(),
     mx: z.enum(["pass", "missing", "unknown"]),
-    spf: z.enum(["pass", "missing", "no_provider_include", "unknown"]),
+    spf: z.enum(["pass", "missing", "no_provider_include", "no_senders", "unknown"]),
     dkim: z.enum(["pass", "not_found", "unknown"]),
     dmarc: z.enum(["none", "quarantine", "reject", "missing", "unknown"]),
     authenticated: z.boolean(),
@@ -303,6 +303,46 @@ const domainRoute = createRoute({
   middleware: [requirePermission("workspace.read")],
   request: { params: ws.extend({ credentialId: z.uuid() }) },
   responses: { 200: json(DomainReport, "What DNS says about the domain the Mailbox sends from, read now"), ...errors },
+});
+const MailboxRamp = z
+  .object({
+    ramp: z.number().int().nullable().openapi({ description: "The most it plans a day below its daily limit while new; null when it has no ramp" }),
+    dailyLimit: z.number().int(),
+    mayEstablish: z.boolean().openapi({ description: "Still at the floor, not paused and before its first email, so a person may say it is established" }),
+  })
+  .openapi("MailboxRamp");
+const rampRoute = createRoute({
+  method: "get",
+  path: "/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/ramp",
+  middleware: [requirePermission("workspace.read")],
+  request: { params: ws.extend({ credentialId: z.uuid() }) },
+  responses: { 200: json(MailboxRamp, "The Mailbox's ramp beside its daily limit"), ...errors },
+});
+const establishedRoute = createRoute({
+  method: "post",
+  path: "/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/established",
+  middleware: [requirePermission("credential.connect")],
+  request: { params: ws.extend({ credentialId: z.uuid() }) },
+  responses: { 200: json(Ok, "Its ramp starts higher"), ...errors },
+});
+const MailboxHealth = z
+  .object({
+    days: z.number().int(),
+    sent: z.number().int(),
+    hardBounces: z.number().int(),
+    unsubscribes: z.number().int(),
+    optOutReplies: z.number().int(),
+    providerLimits: z.number().int(),
+    providerAbuse: z.number().int(),
+    pauses: z.number().int(),
+  })
+  .openapi("MailboxHealth");
+const healthRoute = createRoute({
+  method: "get",
+  path: "/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/health",
+  middleware: [requirePermission("workspace.read")],
+  request: { params: ws.extend({ credentialId: z.uuid() }) },
+  responses: { 200: json(MailboxHealth, "What the Mailbox's mail met over the last days, as counts"), ...errors },
 });
 const pausesRoute = createRoute({
   method: "get",
@@ -344,11 +384,27 @@ export function outreachRoutes(deps: { outreach: () => Outreach; outsideTouches?
       const list = await pauses().paused(c.req.valid("param").workspaceId);
       return c.json({ pauses: list.map((p) => ({ ...p, pausedAt: p.pausedAt.toISOString() })) }, 200);
     });
+    app.openapi(healthRoute, async (c) => {
+      const { workspaceId, credentialId } = c.req.valid("param");
+      const r = await pauses().health(workspaceId, credentialId);
+      return r ? c.json({ days: HEALTH_DAYS, ...r }, 200) : c.json({ error: "not_found" }, 404);
+    });
     app.openapi(mailboxPauseRoute, async (c) => {
       const { workspaceId, credentialId } = c.req.valid("param");
       const m = c.get("member");
       const r = await pauses().set(workspaceId, credentialId, c.req.valid("json").paused, { userId: m.userId, mayResume: can(m.role, "item.approve") });
       return r.ok ? c.json({ ok: true as const }, 200) : c.json({ error: r.reason }, r.reason === "forbidden" ? 403 : 404);
+    });
+    app.openapi(rampRoute, async (c) => {
+      const { workspaceId, credentialId } = c.req.valid("param");
+      const r = await pauses().ramp(workspaceId, credentialId);
+      return r ? c.json(r, 200) : c.json({ error: "not_found" }, 404);
+    });
+    // Only a Mailbox still at the floor, before its first email, can start higher, as with a Social account.
+    app.openapi(establishedRoute, async (c) => {
+      const { workspaceId, credentialId } = c.req.valid("param");
+      const r = await pauses().establish(workspaceId, credentialId);
+      return r.ok ? c.json({ ok: true as const }, 200) : c.json({ error: r.reason }, r.reason === "not_found" ? 404 : 409);
     });
   }
 

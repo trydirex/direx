@@ -54,9 +54,11 @@ export async function noteCause(tx: RulesTx, rule: RuleRow, why: NotCovered, at:
   if (suspendsRule(why)) await suspend(tx, rule, notCoveredWords(why), at);
 }
 
-export const ruleStillCovers = (d: { port: CampaignPort; now: () => Date; mayGrant: MayGrant; gateOpen?: GateOpen }): Check => async (tx: LedgerTx, action, approval) => {
+/** `rulesAllowed` is the deployment's sending policy: when it says no, what a rule approved waits for a person. */
+export const ruleStillCovers = (d: { port: CampaignPort; now: () => Date; mayGrant: MayGrant; gateOpen?: GateOpen; rulesAllowed?: (tx: LedgerTx, workspaceId: string) => Promise<boolean> }): Check => async (tx: LedgerTx, action, approval) => {
   if (!approval.standingRuleId) return { kind: "ok" };
   const hold = (detail: string) => ({ kind: "hold", reason: "rule_needs_review", detail }) as const;
+  if (d.rulesAllowed && !(await d.rulesAllowed(tx, action.workspaceId))) return hold("this server doesn't let standing rules send for this Organization now; a person can approve it");
   const rule = await readRule(tx, approval.standingRuleId);
   const row = await actionItemByAction(tx, action.id);
   const link = await d.port.linkOf(tx, action.id);

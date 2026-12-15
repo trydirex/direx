@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { isPublicHttps, optOutFooter, REPLY_STOP, TRACKED_PER_RECIPIENT, unsubscribeBaseFrom } from "./domain/footer";
 import { ownWords } from "./domain/reply-rules";
 
-test.each(["https://app.direx.example", "https://direx.example:8443/base", "https://203.0.113.7", "https://[2001:db8::1]"])("%s is public HTTPS", (url) => {
+test.each(["https://app.direx.example", "https://app.direx.example.", "https://[::ffff:203.0.113.7]", "https://direx.example:8443/base", "https://203.0.113.7", "https://[2001:db8::1]"])("%s is public HTTPS", (url) => {
   expect(isPublicHttps(url)).toBe(true);
 });
 
@@ -11,6 +11,9 @@ test.each([
   "http://direx.example",
   "http://localhost:3000",
   "https://localhost",
+  "https://localhost.",
+  "https://app.localhost.",
+  "https://box.internal.",
   "https://app.localhost",
   "https://direx.local",
   "https://box.internal",
@@ -21,6 +24,8 @@ test.each([
   "https://169.254.1.1",
   "https://100.64.0.1",
   "https://[::1]",
+  "https://[::ffff:127.0.0.1]",
+  "https://[::ffff:10.1.2.3]",
   "https://[fd00::1]",
   "https://intranet",
   "not a url",
@@ -33,7 +38,7 @@ test("an unsubscribe domain is a public HTTPS origin, and anything else stops th
   expect(unsubscribeBaseFrom("")).toBeNull();
   expect(unsubscribeBaseFrom("https://Unsub.Direx.example/")).toBe("https://unsub.direx.example");
   expect(unsubscribeBaseFrom("https://unsub.direx.example:8443")).toBe("https://unsub.direx.example:8443");
-  for (const bad of ["http://unsub.direx.example", "https://localhost", "https://unsub.direx.example/u", "https://unsub.direx.example/?a=1", "https://unsub.direx.example/#x", "https://me:pw@unsub.direx.example", "unsub.direx.example"]) {
+  for (const bad of ["http://unsub.direx.example", "https://localhost", "https://localhost.", "https://[::ffff:127.0.0.1]", "https://unsub.direx.example/u", "https://unsub.direx.example/?a=1", "https://unsub.direx.example/#x", "https://me:pw@unsub.direx.example", "unsub.direx.example"]) {
     expect(() => unsubscribeBaseFrom(bad)).toThrow(`DIREX_UNSUBSCRIBE_BASE_URL must be a public https:// origin with no path, not ${bad}`);
   }
 });

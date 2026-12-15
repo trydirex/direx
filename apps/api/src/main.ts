@@ -33,7 +33,7 @@ import { listenHost, loadDeployment, mediaS3Url, withClientIp } from "./startup"
 import { onStopSignal } from "./shutdown";
 import { healthOnly, roleFromEnv } from "./roles";
 import { standingRuleRoutes, suspendAgentRulesFor, suspendForAgent } from "./modules/standing-rules/index";
-import { noOAuthApps, type Discovery, type OAuthApps, type RootKey } from "./modules/extensions/index";
+import { noOAuthApps, type Discovery, type OAuthApps, type RootKey, type SendingPolicy } from "./modules/extensions/index";
 import { createNextSteps, type NextSteps } from "./modules/next-steps/index";
 import { askRoutes } from "./modules/ask/index";
 import { modelEvals, startWorker } from "./worker";
@@ -553,7 +553,7 @@ export const { app } = createApp({ worker: () => undefined });
  * missing SMTP URL outside dev and test, a value left in env, a lost or wrong root key, or a cloud
  * start with no Admission stops the server here. A supplied `rootKey` replaces the one from env.
  */
-export async function runServer({ admission: supplied, rootKey, oauthApps, ...extensions }: { discovery?: Discovery; admission?: Admission; rootKey?: RootKey; oauthApps?: OAuthApps } = {}) {
+export async function runServer({ admission: supplied, rootKey, oauthApps, ...extensions }: { discovery?: Discovery; admission?: Admission; rootKey?: RootKey; oauthApps?: OAuthApps; sendingPolicy?: SendingPolicy } = {}) {
   const admission = pickAdmission(deploymentFromEnv(), supplied, isDevOrTest(process.env));
   const deployment = await loadDeployment(process.env, console.log, rootKey);
   // A malformed value stops the start here, naming the form it should have.

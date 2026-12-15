@@ -148,8 +148,13 @@ test("add, write, approve: one message goes out with the footer and the one-clic
   expect((await routed.request(path)).status).toBe(200);
   expect((await post<{ people: { id: string; suppressed: boolean }[] }>("/outreach", undefined, "GET")).body.people.find((p) => p.id === personId)?.suppressed).toBe(false);
   expect((await routed.request(path.replace(/.{4}$/, "0000"), { method: "POST" })).status).toBe(404);
+  const unsubscribes = async () => (await q("select coalesce(sum(unsubscribes), 0)::int as n from reputation_signals where credential_id = $1", [credentialId]))[0].n as number;
+  const counted = await unsubscribes();
   expect((await routed.request(path, { method: "POST" })).status).toBe(200);
   expect((await post<{ people: { id: string; suppressed: boolean }[] }>("/outreach", undefined, "GET")).body.people.find((p) => p.id === personId)?.suppressed).toBe(true);
+  // The unsubscribe counts against the Mailbox the email went from, once however often it's clicked.
+  expect((await routed.request(path, { method: "POST" })).status).toBe(200);
+  expect(await unsubscribes()).toBe(counted + 1);
 });
 
 type Row = { id: string; name: string | null; company: string | null; campaign: unknown; lastEmailAt: string | null; replied: boolean };

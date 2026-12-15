@@ -560,8 +560,8 @@ export const credentials = pgTable(
     // Columns, not meta: meta feeds the header check's settings hash.
     appOwner: text("app_owner"),
     appClientId: text("app_client_id"),
-    // What DNS last said about the domain a Mailbox sends from: whether SPF, DKIM and DMARC let
-    // receivers check its mail is genuine. Null until read; a lookup that fails keeps the last answer.
+    // What DNS last said about the domain a Mailbox sends from: whether its SPF names the Mailbox's
+    // provider and it has a DMARC record. Null until read; a lookup that fails keeps the last answer.
     domainAuthenticated: boolean("domain_authenticated"),
     domainCheckedAt: tz("domain_checked_at"),
   },

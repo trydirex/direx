@@ -59,3 +59,14 @@ after the sixth. It checks that nothing whose dispatch started after the hold re
 that the rest wait as operator_hold, and that an opt-out recorded during the hold still stops that
 Person once the hold is lifted. Run the same steps by hand on a staging server before a release that
 changes the Dispatcher, and record the time from the hold to the last delivery.
+
+## Limits from an operator's package
+
+A hold stops everything. A package that runs Direx through `startServer({ sendingPolicy })` can
+instead limit an Organization's sending all the time, for example by how long it has been a
+customer. Its `limits({ orgId, workspaceId })` answers at claim and again at dispatch, inside the
+transaction that holds the email, so it should answer from memory. When it says
+`standingRulesAllowed: false`, what a standing rule approved waits as "rule needs review" until a
+person approves it. A limit can only hold mail back. With no package installed, nothing changes.
+The type is `SendingPolicy` in `apps/api/src/modules/extensions/index.ts`; changing it raises
+`EXTENSIONS_VERSION`.

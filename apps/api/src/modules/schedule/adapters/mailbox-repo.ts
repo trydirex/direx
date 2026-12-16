@@ -111,6 +111,12 @@ export async function setWorkspaceZone(tx: ScheduleTx, workspaceId: string, time
 }
 
 /** The Workspace's time zone. */
+/** The Organization a Workspace belongs to, or null for a Workspace that isn't there. */
+export async function workspaceOrg(tx: ScheduleTx, workspaceId: string): Promise<string | null> {
+  const [row] = await tx.select({ orgId: workspaces.orgId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return row?.orgId ?? null;
+}
+
 export async function workspaceZone(tx: ScheduleTx, workspaceId: string): Promise<string> {
   const [row] = await tx.select({ timeZone: workspaces.timeZone }).from(workspaces).where(eq(workspaces.id, workspaceId));
   return row?.timeZone ?? "UTC";

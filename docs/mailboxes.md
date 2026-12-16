@@ -98,6 +98,18 @@ mail it sent.
   don't count again. Anyone who edits can also pause a Mailbox by hand.
 - If Direx can't read a Mailbox's replies, it holds that Mailbox's cold email until it can again.
 
+Each email's unsubscribe link points at the server's own address, or at
+`DIREX_UNSUBSCRIBE_BASE_URL` when the server sets one: a domain used for nothing else, so a spam
+filter that lists it never lists the domain you sign in at. Changing it applies to emails written
+after; links already written keep working as long as their old domain still reaches the server.
+
+Each Mailbox's card shows its last seven days: how many emails it sent, how many bounced for good,
+and how many recipients asked to stop, by unsubscribing or by reply. A bounce or a stop counts on
+the day it arrives, so it can be about an email sent the week before. Mail providers send a mailbox
+no spam reports, so asking to stop is the nearest sign that mail isn't wanted. A rise in either is
+the time to look at who the Mailbox writes to. Direx keeps these counts, and never an address, for
+13 months.
+
 Only an Owner can undo an opt-out, and only one that was read from a reply. They sign in again and
 give a reason. Direx keeps the reason with the original words, and a later "stop" opts the Person
 out again. Unsubscribe clicks and bounces can't be undone.
@@ -110,6 +122,17 @@ time, and the Mailboxes take turns when their times match. A person keeps the Ma
 email in the Campaign came from, so a follow-up doesn't arrive from a stranger. A draft never
 changes Mailbox once written: taking a Mailbox off a step leaves its drafts on it.
 
+## A new Mailbox's pace
+
+A Mailbox you connect starts slowly: it sends at most 20 emails a day, below its daily limit, and
+the limit rises by 10 after two days with email sent and no bounces. A bounce starts the two days
+again, and a pause for bounces or a provider refusing an email halves it, never below 20. Its card says where
+it is. A new account that sends its full limit on day one is what mail providers flag as spam.
+
+If the account is older and already sends email, press **It's an established account** on its card
+before it sends its first email, while it is at 20 and not paused. It then starts at 50. Mailboxes connected before this
+existed have no ramp and send up to their daily limit.
+
 ## The sending domain
 
 Each Mailbox's card shows what DNS says about the domain it sends from: whether it has MX records
@@ -118,6 +141,22 @@ record. Gmail and Yahoo require SPF, DKIM and DMARC of anyone sending them a lot
 from a domain without them lands in spam more often. The card says what to fix for each one
 missing. An address at a shared provider such as gmail.com needs none of this from you. Direx reads
 DNS only when the card is shown, so the check costs nothing and sends nothing.
+
+A server can require this for cold mail: set `DIREX_REQUIRE_DOMAIN_AUTH=cold` (the default is
+`off`). Cold and marketing email from a Mailbox whose domain fails SPF, or has no DMARC record of
+any policy, is then held as "this Mailbox's domain doesn't pass SPF and DMARC yet". For a Gmail
+Mailbox, SPF must pass Google, directly or through records it includes, and a `-include`, `~include`
+or `?include` that names Google earlier fails it. For a Mailbox connected with a password, Direx
+doesn't know the provider, so any SPF record that lets some server send passes, but not one such as
+`v=spf1 -all`. An include of a name with no SPF record, or more than ten includes and redirects, is
+an SPF error at receivers, and Direx reads it as a failed lookup. The domain is the one
+in the address the Mailbox sends from. DKIM isn't required for this: Direx can only look for a key
+under the selectors it knows, so the card may show no key for a domain that signs under its own.
+Follow-ups and replies aren't held. Direx reads each Mailbox's domain again once a day, and when its card checks DNS.
+After fixing DNS, reload the page with the card, since the card keeps an answer for ten minutes,
+and held email goes within a minute of a passing check, through every check again. A failed lookup
+keeps the last answer. Setting `DIREX_REQUIRE_DOMAIN_AUTH` back to `off` lets held email go within
+a minute of the restart, through every other check.
 
 ## If a send is cut off
 

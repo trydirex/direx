@@ -38,6 +38,10 @@ test("each problem says what to fix, and a lookup that failed says so", async ()
   vi.spyOn(api, "GET").mockImplementation((() => reply(200, { ...GOOD, spf: "missing", dmarc: "missing", authenticated: false })) as never);
   render(withQueries(<MailboxDomain workspaceId={W} credentialId={M} />));
   expect((await screen.findAllByRole("listitem")).map((l) => l.textContent)).toEqual(["It has no SPF record. Add the SPF record your email provider gives you.", "It has no DMARC record. Add one; p=none is enough to start."]);
+  cleanup();
+  vi.spyOn(api, "GET").mockImplementation((() => reply(200, { ...GOOD, spf: "no_senders", authenticated: false })) as never);
+  render(withQueries(<MailboxDomain workspaceId={W} credentialId={M} />));
+  expect((await screen.findAllByRole("listitem")).map((l) => l.textContent)).toEqual(["Its SPF record doesn't allow any server to send for it. Add the SPF record your email provider gives you."]);
 });
 
 test("an authenticated domain with a missing MX still lists it", async () => {

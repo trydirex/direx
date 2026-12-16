@@ -31,6 +31,8 @@ const OUTSIDE = [
   // The caller's own deleted Workspaces where they are Owner, names and dates only, so they can reach the export (ADR 0030 rule 008).
   "GET /api/me/deleted-workspaces",
   "POST /api/orgs",
+  // Adds a Workspace to an Organization where the caller is already an Owner of a live one; the rest get 404 or 403.
+  "POST /api/orgs/:orgId/workspaces",
   "POST /api/invites/accept",
   "POST /api/invites/preview",
   // Holds an invite or bootstrap token in a cookie for sign-up; it reads nothing, and admission checks the token (ADR 0024).
@@ -208,6 +210,9 @@ const CASES: Record<string, { path: string; body?: unknown }> = {
   "GET /api/w/:workspaceId/outreach/mailbox-checks": { path: `/api/w/${w2}/outreach/mailbox-checks` },
   "GET /api/w/:workspaceId/outreach/mailbox-pauses": { path: `/api/w/${w2}/outreach/mailbox-pauses` },
   "GET /api/w/:workspaceId/outreach/mailboxes/:credentialId/domain": { path: `/api/w/${w2}/outreach/mailboxes/${anyItem}/domain` },
+  "GET /api/w/:workspaceId/outreach/mailboxes/:credentialId/ramp": { path: `/api/w/${w2}/outreach/mailboxes/${credentialId}/ramp` },
+  "POST /api/w/:workspaceId/outreach/mailboxes/:credentialId/established": { path: `/api/w/${w2}/outreach/mailboxes/${credentialId}/established` },
+  "GET /api/w/:workspaceId/outreach/mailboxes/:credentialId/health": { path: `/api/w/${w2}/outreach/mailboxes/${credentialId}/health` },
   "GET /api/w/:workspaceId/credentials": { path: `/api/w/${w2}/credentials` },
   "POST /api/w/:workspaceId/credentials": {
     path: `/api/w/${w2}/credentials`,

@@ -166,6 +166,26 @@ export const domainQuery = (workspaceId: string, credentialId: string) =>
     queryFn: () => call(api.GET("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/domain", { params: { path: { workspaceId, credentialId } } })),
     staleTime: 10 * 60_000,
   });
+/** A Mailbox's ramp beside its daily limit. Under the pace's key, so saving a pace refreshes it too. */
+export const rampKey = (workspaceId: string, credentialId: string) => [...paceKey(workspaceId, credentialId), "ramp"] as const;
+export const rampQuery = (workspaceId: string, credentialId: string) =>
+  queryOptions({
+    queryKey: rampKey(workspaceId, credentialId),
+    queryFn: () => call(api.GET("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/ramp", { params: { path: { workspaceId, credentialId } } })),
+  });
+/** Starts a new Mailbox's ramp higher: the API's error code, or null when it saved. */
+export async function markEstablished(workspaceId: string, credentialId: string): Promise<string | null> {
+  const { error } = await api.POST("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/established", { params: { path: { workspaceId, credentialId } } });
+  return error ? error.error : null;
+}
+export type MailboxHealth = components["schemas"]["MailboxHealth"];
+/** What a Mailbox's mail met over the last days, as counts. */
+export const healthQuery = (workspaceId: string, credentialId: string) =>
+  queryOptions({
+    queryKey: inWorkspace(workspaceId, "mailbox-health", credentialId),
+    queryFn: () => call(api.GET("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/health", { params: { path: { workspaceId, credentialId } } })),
+    staleTime: 5 * 60_000,
+  });
 /** Pauses or resumes a Mailbox: the API's error code, or null when it saved. */
 export async function setPaused(workspaceId: string, credentialId: string, paused: boolean): Promise<string | null> {
   const { error } = await api.PUT("/api/w/{workspaceId}/outreach/mailboxes/{credentialId}/pause", { params: { path: { workspaceId, credentialId } }, body: { paused } });

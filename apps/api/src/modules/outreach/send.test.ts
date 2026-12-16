@@ -13,7 +13,7 @@ import { directQuery } from "../plugins/fixtures/query";
 import { touchCheck } from "../schedule/index";
 import { appClient, ownerClient } from "../../../../../test/db";
 import { passMailboxCheck, TEST_SECRET, testIdentity, testLedger } from "./fixtures/support";
-import { createOutreach, mailFrom, newsletterSync, outreachFloors, outreachRoutes } from "./index";
+import { countMailboxSend, createOutreach, mailFrom, newsletterSync, outreachFloors, outreachRoutes } from "./index";
 import { inWorkspace, upsertSubscribers } from "./adapters/repo";
 import { REPLY_STOP, TRACKED_PER_RECIPIENT } from "./domain/footer";
 import { createTrackingDomains } from "../tracking/index";
@@ -34,6 +34,7 @@ const { clock, ledger } = await testLedger({
   resolvers: { credential: credentialLabel },
   checks: [workspaceLive(), outreachFloors(async () => true, () => clock.at), approverMayApprove(), touchCheck({ effects: plugins.effects, now: () => clock.at }), credentialReady],
   now: () => clock.at,
+  onSent: (tx, action) => countMailboxSend({ now: () => clock.at })(tx, action),
 });
 const items = createItems({ ledger, now: () => clock.at });
 // The address recipients reach Direx at. Public HTTPS unless a test says otherwise.
@@ -131,10 +132,19 @@ test("add, write, approve: one message goes out with the footer and the one-clic
   const w = await write(personId, "Quick question");
   expect(w.status).toBe(200);
   const before = fake.sent.length;
+  const sentCount = async () => (await q("select coalesce(sum(sent), 0)::int as n from reputation_signals where credential_id = $1", [credentialId]))[0].n as number;
+  const counted = await sentCount();
   const actionId = await approve(w.body.itemId);
   await ledger.run(W, actionId);
   expect(await stateOf(actionId)).toMatchObject({ state: "sent" });
   expect(fake.sent).toHaveLength(before + 1);
+  // It counts as sent from its Mailbox, once, and running it again sends and counts nothing.
+  await ledger.run(W, actionId);
+  expect(await sentCount()).toBe(counted + 1);
+  // An email sent before midnight and confirmed after it counts on the day it went.
+  const confirm = countMailboxSend({ now: () => new Date("2021-03-02T00:10:00Z") });
+  await inWorkspace(W, (tx) => confirm(tx, { capability: SEND, credentialId, dispatchStartedAt: new Date("2021-03-01T23:58:00Z") }));
+  expect(await q("select day::text, sent from reputation_signals where credential_id = $1 and day between '2021-03-01' and '2021-03-02'", [credentialId])).toEqual([{ day: "2021-03-01", sent: 1 }]);
   const url = header(before, "List-Unsubscribe")!.slice(1, -1);
   expect(url).toMatch(new RegExp(`^https://direx.example/api/unsubscribe/${W}/[0-9a-f]{64}$`));
   expect(header(before, "List-Unsubscribe-Post")).toBe("List-Unsubscribe=One-Click");
@@ -148,8 +158,41 @@ test("add, write, approve: one message goes out with the footer and the one-clic
   expect((await routed.request(path)).status).toBe(200);
   expect((await post<{ people: { id: string; suppressed: boolean }[] }>("/outreach", undefined, "GET")).body.people.find((p) => p.id === personId)?.suppressed).toBe(false);
   expect((await routed.request(path.replace(/.{4}$/, "0000"), { method: "POST" })).status).toBe(404);
+  const unsubscribes = async () => (await q("select coalesce(sum(unsubscribes), 0)::int as n from reputation_signals where credential_id = $1", [credentialId]))[0].n as number;
+  const clicked = await unsubscribes();
   expect((await routed.request(path, { method: "POST" })).status).toBe(200);
   expect((await post<{ people: { id: string; suppressed: boolean }[] }>("/outreach", undefined, "GET")).body.people.find((p) => p.id === personId)?.suppressed).toBe(true);
+  // The unsubscribe counts against the Mailbox the email went from, once however often it's clicked.
+  expect((await routed.request(path, { method: "POST" })).status).toBe(200);
+  expect(await unsubscribes()).toBe(clicked + 1);
+});
+
+test("an unsubscribe locks the Mailbox before the address, the order a bounce notice takes, so they can't deadlock", async () => {
+  const { personId, to } = await addPerson();
+  const before = fake.sent.length;
+  const actionId = await approve((await write(personId, "Lock order")).body.itemId);
+  await ledger.run(W, actionId);
+  const path = new URL(header(before, "List-Unsubscribe")!.slice(1, -1)).pathname;
+  const blocker = await ownerClient();
+  const other = await ownerClient();
+  try {
+    // A bounce notice holds the Mailbox.
+    await blocker.query("begin");
+    await blocker.query("select 1 from credentials where id = $1 for no key update", [credentialId]);
+    const pid = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+    const clicked = routed.request(path, { method: "POST" });
+    await expect.poll(async () => (await blocker.query("select count(*)::int as n from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", [pid])).rows[0].n).toBe(1);
+    // The waiting unsubscribe holds no address, so the notice can still stop it.
+    await other.query("begin");
+    await other.query("set local lock_timeout = '2s'");
+    await other.query("insert into suppressions (workspace_id, email, reason, created_at) values ($1, $2, 'manual', now()) on conflict do nothing", [W, to]);
+    await other.query("rollback");
+    await blocker.query("commit");
+    expect((await clicked).status).toBe(200);
+  } finally {
+    await blocker.end();
+    await other.end();
+  }
 });
 
 type Row = { id: string; name: string | null; company: string | null; campaign: unknown; lastEmailAt: string | null; replied: boolean };

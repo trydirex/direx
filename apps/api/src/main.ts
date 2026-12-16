@@ -15,7 +15,7 @@ import { adminEmails, approverFromMember, authConfigFromEnv, can, createIdentity
 import { itemRoutes } from "./modules/items/index";
 import { scheduleRoutes, timeZoneOf } from "./modules/schedule/index";
 import { CHECK_CANDIDATES, deploymentFromEnv, modelRoutes, signInNeeds } from "./modules/models/index";
-import { connectedMailboxes, createHeaderCheck, createHoldHooks, createHolds, createMailboxPauses, createOutreach, createOutsideTouches, isPublicHttps, outreachRoutes, PROBE_WORDING_VERSION } from "./modules/outreach/index";
+import { connectedMailboxes, createHeaderCheck, createHoldHooks, createHolds, createMailboxPauses, createOutreach, createOutsideTouches, isPublicHttps, outreachRoutes, PROBE_WORDING_VERSION, unsubscribeBaseFrom } from "./modules/outreach/index";
 import { createExports, exportRoutes } from "./modules/retention/index";
 import { createReviewFeeds, reviewFeedRoutes } from "./modules/review-feed/index";
 import { createRedirect, createTrackingDomains, systemDns, trackingAskApp, trackingRedirectApp, trackingRoutes } from "./modules/tracking/index";
@@ -33,7 +33,7 @@ import { listenHost, loadDeployment, mediaS3Url, withClientIp } from "./startup"
 import { onStopSignal } from "./shutdown";
 import { healthOnly, roleFromEnv } from "./roles";
 import { standingRuleRoutes, suspendAgentRulesFor, suspendForAgent } from "./modules/standing-rules/index";
-import { noOAuthApps, type Discovery, type OAuthApps, type RootKey } from "./modules/extensions/index";
+import { noOAuthApps, type Discovery, type OAuthApps, type RootKey, type SendingPolicy } from "./modules/extensions/index";
 import { createNextSteps, type NextSteps } from "./modules/next-steps/index";
 import { askRoutes } from "./modules/ask/index";
 import { modelEvals, startWorker } from "./worker";
@@ -112,6 +112,9 @@ export function createApp({ worker, deployment, admission: supplied, mediaStore,
   const tokenStops = createStops({ mailer: (mail) => identity.config().mailer(mail), adminEmails });
   app.route("/", identity.routes);
   const baseUrl = () => identity.config().baseURL;
+  // Unsubscribe links, in drafts and in the Mailbox check alike, go to their own domain when one is set.
+  const unsubscribeBase = unsubscribeBaseFrom(process.env.DIREX_UNSUBSCRIBE_BASE_URL);
+  const optOutBase = () => unsubscribeBase ?? baseUrl();
 
   // Built on first use, so importing main reads no key. A reconnect or rotation resumes
   // the credential's held Actions through the in-process worker's ledger.
@@ -145,7 +148,7 @@ export function createApp({ worker, deployment, admission: supplied, mediaStore,
   const headerChecks = createHeaderCheck({
     items,
     probeFor: async (workspaceId, credentialId) => worker()?.probeFor?.(workspaceId, credentialId),
-    baseUrl,
+    baseUrl: optOutBase,
   });
   app.route(
     "/",
@@ -253,7 +256,7 @@ export function createApp({ worker, deployment, admission: supplied, mediaStore,
   const outreach = createOutreach({
     items,
     send: (workspaceId, credentialId) => need(worker()?.sendFor, "sending")(workspaceId, credentialId),
-    baseUrl,
+    baseUrl: optOutBase,
     readBack: (workspaceId, email) => need(worker()?.replies, "replies").markReadBack(workspaceId, email),
     ledger,
     // Until the worker's models start, Home's numbers show without the sentence behind them.
@@ -553,7 +556,7 @@ export const { app } = createApp({ worker: () => undefined });
  * missing SMTP URL outside dev and test, a value left in env, a lost or wrong root key, or a cloud
  * start with no Admission stops the server here. A supplied `rootKey` replaces the one from env.
  */
-export async function runServer({ admission: supplied, rootKey, oauthApps, ...extensions }: { discovery?: Discovery; admission?: Admission; rootKey?: RootKey; oauthApps?: OAuthApps } = {}) {
+export async function runServer({ admission: supplied, rootKey, oauthApps, ...extensions }: { discovery?: Discovery; admission?: Admission; rootKey?: RootKey; oauthApps?: OAuthApps; sendingPolicy?: SendingPolicy } = {}) {
   const admission = pickAdmission(deploymentFromEnv(), supplied, isDevOrTest(process.env));
   const deployment = await loadDeployment(process.env, console.log, rootKey);
   // A malformed value stops the start here, naming the form it should have.

@@ -203,6 +203,7 @@ test("a removal holding the Workspace lock makes the insert wait, and the insert
     await blocker.query("commit");
   } finally {
     await blocker.end();
+    await running;
   }
   const res = await running!;
   expect(res.status).toBe(403);
@@ -210,4 +211,39 @@ test("a removal holding the Workspace lock makes the insert wait, and the insert
   const db = await ownerClient();
   const { rows } = await db.query(`select count(*)::int as n from workspaces where org_id = $1`, [organization.id]).finally(() => db.end());
   expect(rows).toEqual([{ n: 1 }]);
+});
+
+test("a Workspace the caller becomes Owner of during the lock wait is locked before it counts", async () => {
+  const a = await signIn();
+  const me = (await (await call("/api/me", a)).json()) as { user: { id: string } };
+  const { organization, workspace } = await createOrg(a, "Escape");
+  const second = (await (await addWorkspace(a, organization.id)).json()) as { workspace: { id: string } };
+  const [blocker, checker, other] = [await ownerClient(), await ownerClient(), await ownerClient()];
+  const setRole = (client: typeof other, ws: string, role: string) =>
+    client.query("update workspace_members set role = $3 where workspace_id = $1 and user_id = $2", [ws, me.user.id, role]);
+  let standing: Promise<unknown> | undefined;
+  try {
+    await setRole(other, second.workspace.id, "admin");
+    // A demotion in the first Workspace holds its lock, so the check waits there.
+    await blocker.query("begin");
+    const { rows } = await blocker.query("select pg_backend_pid() as pid from workspaces where id = $1 for update", [workspace.id]);
+    await setRole(blocker, workspace.id, "admin");
+    await checker.query("begin");
+    standing = checker.query("select system.lock_org_standing($1, $2) as standing", [me.user.id, organization.id]);
+    await expect.poll(async () => (await other.query(
+      "select exists(select from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as waiting",
+      [rows[0].pid],
+    )).rows[0].waiting).toBe(true);
+    // Meanwhile they become Owner of the second Workspace, then the demotion commits.
+    await setRole(other, second.workspace.id, "owner");
+    await blocker.query("commit");
+    expect(((await standing) as { rows: { standing: string }[] }).rows).toEqual([{ standing: "owner" }]);
+    // The second Workspace counted, so it is locked until the checking transaction ends.
+    await expect(other.query("select 1 from workspaces where id = $1 for update nowait", [second.workspace.id])).rejects.toMatchObject({ code: "55P03" });
+  } finally {
+    await blocker.end();
+    await standing?.catch(() => {});
+    await checker.end();
+    await other.end();
+  }
 });

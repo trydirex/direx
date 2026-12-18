@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17
+        image: mirror.gcr.io/library/postgres:17
         env:
           POSTGRES_USER: direx_owner
           POSTGRES_PASSWORD: direx_owner_ci
@@ -26,7 +26,7 @@ jobs:
           --health-cmd "pg_isready -U direx_owner" --health-interval 2s --health-timeout 5s --health-retries 20
       # Transaction-mode pool for the concurrency tests, as in docker-compose.yml.
       pgbouncer:
-        image: edoburu/pgbouncer:v1.24.1-p1
+        image: mirror.gcr.io/edoburu/pgbouncer:v1.24.1-p1
         env:
           DB_HOST: postgres
           DB_USER: direx_app
@@ -39,7 +39,7 @@ jobs:
         ports: ["6432:5432"]
       # A real SMTP and IMAP server for the mail plugin tests, as in docker-compose.yml.
       greenmail:
-        image: greenmail/standalone:2.1.14
+        image: mirror.gcr.io/greenmail/standalone:2.1.14
         env:
           GREENMAIL_OPTS: -Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=alice:secret@example.com -Dgreenmail.users.login=email
         ports: ["3025:3025", "3143:3143", "3465:3465", "3993:3993"]
